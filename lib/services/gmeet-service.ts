@@ -45,3 +45,30 @@ export async function createGoogleMeetLink({
     calendarEventId: `evt_${Date.now()}_${code}`,
   };
 }
+
+export function generateGoogleCalendarUrl({
+  title,
+  description,
+  location,
+  startTime,
+  endTime,
+}: {
+  title: string;
+  description: string;
+  location: string;
+  startTime: Date;
+  endTime: Date;
+}): string {
+  const formatTime = (d: Date) => d.toISOString().replace(/-|:|\.\d\d\d/g, '');
+  const start = formatTime(startTime);
+  const end = formatTime(endTime);
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title,
+    dates: `${start}/${end}`,
+    details: description,
+    location: location,
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+

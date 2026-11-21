@@ -25,6 +25,7 @@ model DoctorProfile {
   id                  String           @id @default(uuid())
   user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId              String           @unique
+  username            String?          @unique
   fullName            String
   specialization      String
   bio                 String?

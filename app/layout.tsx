@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { Activity, Calendar, Stethoscope, MessageSquare, ShieldCheck, LogIn } from 'lucide-react';
+import AppHeader from '@/components/app-header';
+import AuthModal from '@/components/auth-modal';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'CareSync | Telehealth & WhatsApp AI Clinic Platform',
-  description: 'AI-automated patient booking with instant Google Meet teleconsultations and doctor command center.',
+  title: 'CareSync | Telehealth & Clinic Patient Portal',
+  description:
+    'Instant doctor appointment booking and multilingual AI clinical receptionist for Dr. Priya Sharma Clinic.',
 };
 
 export default function RootLayout({
@@ -14,85 +16,53 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-        {/* Top Announcement Bar */}
-        <div className="bg-sky-900 text-sky-100 text-xs py-2 px-4 text-center font-medium flex items-center justify-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
-          <span>Non-Custodial Data Privacy • HIPAA/DISHA Architecture • Deployed on Azure</span>
-        </div>
+    <html lang="en" className="h-full antialiased">
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,700&family=Outfit:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+          rel="stylesheet"
+        />
+      </head>
+      <body className="min-h-screen flex flex-col text-[#0f172a] antialiased selection:bg-blue-500 selection:text-white">
+        {/* Skip to Main Content Link for Accessibility */}
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:bg-[#0f172a] focus:text-white focus:rounded-md focus:text-sm font-semibold"
+        >
+          Skip to main content
+        </a>
 
-        {/* Main Navigation Header */}
-        <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-            {/* Logo */}
-            <Link href="/" className="flex items-center gap-3 group">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-cyan-500 flex items-center justify-center text-white shadow-md shadow-sky-500/20 group-hover:scale-105 transition-transform">
-                <Activity className="w-6 h-6" />
-              </div>
-              <div>
-                <span className="text-xl font-bold tracking-tight text-slate-900">
-                  Care<span className="text-sky-600">Sync</span>
-                </span>
-                <span className="block text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                  Telehealth & Clinic AI
-                </span>
-              </div>
-            </Link>
+        {/* Global Dynamic Application Header */}
+        <AppHeader />
 
-            {/* Navigation Links */}
-            <nav className="hidden md:flex items-center gap-1">
-              <Link
-                href="/patient/book"
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-600 hover:text-sky-600 hover:bg-sky-50 rounded-lg transition-colors"
-              >
-                <Calendar className="w-4 h-4" />
-                <span>Book Appointment</span>
-              </Link>
+        {/* Global Organic Living Glass Auth Modal (In-place Toggle for Sign In / Create Account) */}
+        <AuthModal />
 
-              <Link
-                href="/doctor/dashboard"
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-600 hover:text-sky-600 hover:bg-sky-50 rounded-lg transition-colors"
-              >
-                <Stethoscope className="w-4 h-4" />
-                <span>Doctor Portal</span>
-              </Link>
+        {/* Main Content Area */}
+        <main id="main-content" className="flex-1">
+          {children}
+        </main>
 
-              <Link
-                href="/simulator"
-                className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
-              >
-                <MessageSquare className="w-4 h-4 text-emerald-600" />
-                <span>WhatsApp AI Test</span>
-              </Link>
-            </nav>
-
-            {/* Auth / Action */}
-            <div className="flex items-center gap-3">
-              <Link
-                href="/login"
-                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors shadow-sm"
-              >
-                <LogIn className="w-4 h-4" />
-                <span>Phone Login</span>
-              </Link>
+        {/* Footer - Organic Living Glass Frosted Finish */}
+        <footer className="bg-white/50 backdrop-blur-xl border-t border-white/80 py-10 text-xs text-slate-600">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="flex items-center gap-2">
+              <span className="font-black text-[#0f172a] tracking-tight">CareSync</span>
+              <span>•</span>
+              <span>Patient Telehealth & Clinic Portal</span>
             </div>
-          </div>
-        </header>
-
-        {/* Content Area */}
-        <main className="flex-1">{children}</main>
-
-        {/* Footer */}
-        <footer className="bg-white border-t border-slate-200 py-8 text-center text-sm text-slate-500">
-          <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <p>© 2026 CareSync Health Technologies. Non-custodial telemedicine infrastructure.</p>
-            <div className="flex items-center gap-4 text-xs text-slate-400">
-              <span>Google Meet Automated</span>
+            <div className="flex items-center gap-4 text-[11px] font-medium text-slate-600">
+              <Link href="/login?role=patient" className="hover:text-[#0f172a] transition-colors">
+                Patient Access
+              </Link>
               <span>•</span>
-              <span>Fast2SMS / Gupshup India DLT</span>
+              <Link href="/login?role=doctor" className="hover:text-[#0f172a] transition-colors">
+                Doctor Console
+              </Link>
               <span>•</span>
-              <span>Gemini 2.5 Flash</span>
+              <span>Indiranagar Clinic, Bengaluru</span>
             </div>
           </div>
         </footer>

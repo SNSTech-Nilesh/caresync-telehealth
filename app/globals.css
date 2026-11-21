@@ -1,19 +1,320 @@
 @import "tailwindcss";
 
+/* Official YouTube Sans Webfont Definitions */
+@font-face {
+  font-family: 'YouTube Sans';
+  src: url('https://db.onlinewebfonts.com/t/6b4b416e0acb289890a3a2de48882dea.woff2') format('woff2');
+  font-weight: 300 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'YouTube Sans';
+  src: url('https://db.onlinewebfonts.com/t/ebfe0917ca6e23afb0f284a3f0d06f85.woff2') format('woff2');
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'YouTube Sans';
+  src: url('https://db.onlinewebfonts.com/t/49213ccc2b754c4a25acc1a005c3aab2.woff2') format('woff2');
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'YouTube Sans';
+  src: url('https://db.onlinewebfonts.com/t/8a14d814257d91a62cf1b2676b2dd550.woff2') format('woff2');
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Official YouTube Sans Condensed Definitions */
+@font-face {
+  font-family: 'YouTube Sans Condensed';
+  src: url('https://db.onlinewebfonts.com/t/ebfe0917ca6e23afb0f284a3f0d06f85.woff2') format('woff2');
+  font-weight: 400 500 600 700;
+  font-stretch: condensed;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'YouTube Sans Condensed';
+  src: url('https://db.onlinewebfonts.com/t/49213ccc2b754c4a25acc1a005c3aab2.woff2') format('woff2');
+  font-weight: 800;
+  font-stretch: condensed;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'YouTube Sans Condensed';
+  src: url('https://db.onlinewebfonts.com/t/8a14d814257d91a62cf1b2676b2dd550.woff2') format('woff2');
+  font-weight: 900;
+  font-stretch: condensed;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  --background: #f8fafc;
+  --background: #edf3f8;
   --foreground: #0f172a;
-  --primary: #0284c7;
-  --primary-hover: #0369a1;
-  --secondary: #f1f5f9;
-  --accent: #10b981;
+  --muted: #64748b;
+  --hairline: rgba(226, 232, 240, 0.8);
+  --hairline-soft: rgba(241, 245, 249, 0.8);
+  --surface-soft: rgba(255, 255, 255, 0.7);
+  --surface-card: rgba(255, 255, 255, 0.8);
+  --surface-dark: #09090b;
+  --surface-dark-elevated: #18181b;
+  --primary: #0f172a;
+  --primary-hover: #1e293b;
+  --accent-emerald: #059669;
+  --accent-sky: #0284c7;
+
+  /* Motion Tokens from taste-skill */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.76, 0, 0.24, 1);
+  --t-press: 140ms;
+  --t-hover: 180ms;
+  --t-ui: 240ms;
+  --t-reveal: 700ms;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  background-color: #edf3f8;
 }
 
 body {
-  background: var(--background);
+  background-color: #edf3f8;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(224, 238, 250, 0.9) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(226, 244, 240, 0.7) 0px, transparent 50%),
+    radial-gradient(at 50% 100%, rgba(235, 240, 252, 0.8) 0px, transparent 50%),
+    linear-gradient(180deg, #e4edf6 0%, #edf4fa 30%, #eef4f9 70%, #edf3f8 100%);
+  background-attachment: fixed;
   color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: 'YouTube Sans Condensed', 'YouTube Sans', 'Roboto Condensed', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.022em;
+  min-height: 100vh;
+}
+
+h1, h2, h3, h4, .font-heading {
+  font-family: 'YouTube Sans Condensed', 'YouTube Sans', 'Roboto Condensed', sans-serif;
+  letter-spacing: -0.035em;
+  font-stretch: condensed;
+}
+
+/* Subtle modern SaaS background grids */
+.bg-subtle-grid {
+  background-size: 32px 32px;
+  background-image: 
+    linear-gradient(to right, rgba(0, 0, 0, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.035) 1px, transparent 1px);
+}
+
+.bg-dark-grid {
+  background-size: 32px 32px;
+  background-image: 
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+}
+
+/* Cal.com & Linear Multi-layer Shadows */
+.shadow-cal-card {
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 8px 24px -4px rgba(0, 0, 0, 0.08);
+}
+
+.shadow-linear-card {
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 4px 12px rgba(0, 0, 0, 0.04), 0 16px 32px -4px rgba(0, 0, 0, 0.09);
+}
+
+.shadow-glow-emerald {
+  box-shadow: 0 0 24px -4px rgba(16, 185, 129, 0.25);
+}
+
+/* Tabular numbers for timestamps, prices, slot counters */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Interactive Motion & Micro-Interactions */
+.interactive-card {
+  transition: transform var(--t-ui) var(--ease-out), box-shadow var(--t-ui) var(--ease-out), border-color var(--t-hover) ease;
+}
+.interactive-card:hover {
+  transform: translateY(-2px);
+  border-color: #cbd5e1;
+  box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.08);
+}
+
+.button-bounce {
+  transition: transform var(--t-press) var(--ease-out), background-color var(--t-hover) ease;
+}
+.button-bounce:active {
+  transform: scale(0.97);
+}
+
+/* Keyframe Animations */
+@keyframes lineRise {
+  from {
+    transform: translateY(105%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes loadRise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes loadFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes pulseBeacon {
+  0% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55);
+  }
+  70% {
+    transform: scale(1);
+    box-shadow: 0 0 0 9px rgba(16, 185, 129, 0);
+  }
+  100% {
+    transform: scale(0.95);
+    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+}
+
+@keyframes audioWave {
+  0%, 100% {
+    height: 4px;
+    transform: scaleY(0.4);
+  }
+  50% {
+    height: 100%;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes messageSlide {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  70% {
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes floatGentle {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes floatGentleDelayed {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(5px);
+  }
+}
+
+@keyframes waterRipple {
+  0% {
+    width: 24px;
+    height: 24px;
+    opacity: 0.7;
+    transform: translate(-50%, -50%) scale(0.5);
+  }
+  100% {
+    width: 340px;
+    height: 340px;
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.5);
+  }
+}
+
+.animate-line-rise {
+  animation: lineRise 800ms var(--ease-expo) forwards;
+}
+
+.animate-load-rise {
+  animation: loadRise 650ms var(--ease-expo) forwards;
+}
+
+.animate-load-fade {
+  animation: loadFade 500ms var(--ease-out) forwards;
+}
+
+.animate-beacon {
+  animation: pulseBeacon 2.2s infinite;
+}
+
+.animate-audio-wave {
+  animation: audioWave 750ms ease-in-out infinite;
+}
+
+.animate-message-slide {
+  animation: messageSlide 260ms var(--ease-out) forwards;
+}
+
+.animate-pop-in {
+  animation: popIn 220ms var(--ease-expo) forwards;
+}
+
+.animate-float {
+  animation: floatGentle 4.5s ease-in-out infinite;
+}
+
+.animate-float-delayed {
+  animation: floatGentleDelayed 5s ease-in-out infinite 1.2s;
+}
+
+.animate-water-ripple {
+  animation: waterRipple 1000ms cubic-bezier(0.1, 0.8, 0.3, 1) forwards;
 }
 
 /* Custom scrollbars */
@@ -22,7 +323,7 @@ body {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: #f8fafc;
 }
 ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
@@ -30,4 +331,117 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+/* Accessibility: Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .interactive-card:hover {
+    transform: none !important;
+  }
+}
+
+/* ========================================================
+   ORGANIC LIVING GLASS (Apple Health / Oura / Headspace)
+   ======================================================== */
+@keyframes floatOrb1 {
+  0%, 100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  33% {
+    transform: translate(35px, -30px) scale(1.06);
+  }
+  66% {
+    transform: translate(-25px, 25px) scale(0.96);
+  }
+}
+
+@keyframes floatOrb2 {
+  0%, 100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  33% {
+    transform: translate(-30px, 35px) scale(0.94);
+  }
+  66% {
+    transform: translate(25px, -20px) scale(1.05);
+  }
+}
+
+@keyframes floatOrb3 {
+  0%, 100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  50% {
+    transform: translate(20px, 20px) scale(1.08);
+  }
+}
+
+.animate-float-orb-1 {
+  animation: floatOrb1 20s ease-in-out infinite;
+}
+
+.animate-float-orb-2 {
+  animation: floatOrb2 24s ease-in-out infinite;
+}
+
+.animate-float-orb-3 {
+  animation: floatOrb3 18s ease-in-out infinite;
+}
+
+/* Organic Frosted Liquid Glass Card */
+.organic-glass-card {
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 
+    0 4px 6px -1px rgba(15, 23, 42, 0.02),
+    0 24px 60px -15px rgba(15, 23, 42, 0.07),
+    0 0 0 1px rgba(255, 255, 255, 0.75) inset;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Hero Centerpiece Prompt Box - Organic Living Glass Chassis */
+.organic-prompt-chassis {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(32px);
+  -webkit-backdrop-filter: blur(32px);
+  border: 1.5px solid rgba(203, 213, 225, 0.8);
+  box-shadow: 
+    0 10px 40px -12px rgba(15, 23, 42, 0.08),
+    0 24px 64px -18px rgba(37, 99, 235, 0.06),
+    0 0 0 1px rgba(255, 255, 255, 0.85) inset;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.organic-prompt-chassis:hover,
+.organic-prompt-chassis:focus-within {
+  background: rgba(255, 255, 255, 0.95);
+  border-color: #2563eb;
+  box-shadow: 
+    0 0 0 4px rgba(37, 99, 235, 0.10),
+    0 20px 60px -12px rgba(37, 99, 235, 0.16),
+    0 0 0 1px rgba(255, 255, 255, 0.9) inset;
+}
+
+/* Subtle breathing glow for active indicators */
+@keyframes ambientBreathe {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(1.04);
+  }
+}
+
+.animate-ambient-breathe {
+  animation: ambientBreathe 4s ease-in-out infinite;
 }

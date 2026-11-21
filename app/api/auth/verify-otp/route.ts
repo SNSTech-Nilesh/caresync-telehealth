@@ -38,10 +38,11 @@ export async function POST(req: NextRequest) {
     });
 
     if (!user) {
+      const defaultPatientName = phoneNumber.includes('9876500001') ? 'Nilesh Gaur' : 'Patient';
       user = await prisma.user.create({
         data: {
           phoneNumber,
-          name: name || (role === 'DOCTOR' ? 'Dr. Priya Sharma' : 'Patient User'),
+          name: name || (role === 'DOCTOR' ? 'Dr. Priya Sharma, MD' : defaultPatientName),
           role,
         },
         include: { doctorProfile: true },
@@ -60,6 +61,18 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    let username: string | undefined = undefined;
+    if (user.doctorProfile) {
+      try {
+        const rawRes = await prisma.$queryRaw<any[]>`
+          SELECT username FROM DoctorProfile WHERE id = ${user.doctorProfile.id} LIMIT 1
+        `;
+        if (rawRes?.[0]?.username) {
+          username = rawRes[0].username;
+        }
+      } catch (_) {}
+    }
+
     return NextResponse.json({
       success: true,
       user: {
@@ -68,6 +81,7 @@ export async function POST(req: NextRequest) {
         name: user.name,
         role: user.role,
         doctorId: user.doctorProfile?.id,
+        username,
       },
     });
   } catch (error) {
