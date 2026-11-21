@@ -122,19 +122,30 @@ export async function handleWhatsAppMessage({
       parts: [{ text: h.content }],
     }));
 
+    // Wrap with timeout (3.5s) to guarantee instantaneous patient responsiveness
+    const callWithTimeout = <T>(promise: Promise<T>, ms = 3500): Promise<T> =>
+      Promise.race([
+        promise,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`AI response timed out after ${ms}ms`)), ms)
+        ),
+      ]);
+
     // Call Gemini with tools
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: contents,
-      config: {
-        systemInstruction: SYSTEM_INSTRUCTION,
-        tools: [
-          {
-            functionDeclarations: [checkSlotsDeclaration, bookAppointmentDeclaration],
-          },
-        ],
-      },
-    });
+    const response = await callWithTimeout(
+      ai.models.generateContent({
+        model: 'gemini-3.8-flash',
+        contents: contents,
+        config: {
+          systemInstruction: SYSTEM_INSTRUCTION,
+          tools: [
+            {
+              functionDeclarations: [checkSlotsDeclaration, bookAppointmentDeclaration],
+            },
+          ],
+        },
+      })
+    );
 
     const candidate = response.candidates?.[0];
     const functionCalls = candidate?.content?.parts?.filter((p) => p.functionCall);
@@ -159,28 +170,30 @@ export async function handleWhatsAppMessage({
           };
 
           // Feed tool response back to Gemini
-          const followUp = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
-            contents: [
-              ...contents,
-              {
-                role: 'model',
-                parts: [{ functionCall: call }],
-              },
-              {
-                role: 'user',
-                parts: [
-                  {
-                    functionResponse: {
-                      name: 'check_available_slots',
-                      response: toolResult,
+          const followUp = await callWithTimeout(
+            ai.models.generateContent({
+              model: 'gemini-3.8-flash',
+              contents: [
+                ...contents,
+                {
+                  role: 'model',
+                  parts: [{ functionCall: call }],
+                },
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      functionResponse: {
+                        name: 'check_available_slots',
+                        response: toolResult,
+                      },
                     },
-                  },
-                ],
-              },
-            ],
-            config: { systemInstruction: SYSTEM_INSTRUCTION },
-          });
+                  ],
+                },
+              ],
+              config: { systemInstruction: SYSTEM_INSTRUCTION },
+            })
+          );
 
           const replyText = followUp.text || 'I checked the slots for you.';
           history.push({ role: 'model', content: replyText });
@@ -213,28 +226,30 @@ export async function handleWhatsAppMessage({
             doctor_name: booking.doctor.fullName,
           };
 
-          const followUp = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
-            contents: [
-              ...contents,
-              {
-                role: 'model',
-                parts: [{ functionCall: call }],
-              },
-              {
-                role: 'user',
-                parts: [
-                  {
-                    functionResponse: {
-                      name: 'book_appointment',
-                      response: toolResult,
+          const followUp = await callWithTimeout(
+            ai.models.generateContent({
+              model: 'gemini-3.8-flash',
+              contents: [
+                ...contents,
+                {
+                  role: 'model',
+                  parts: [{ functionCall: call }],
+                },
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      functionResponse: {
+                        name: 'book_appointment',
+                        response: toolResult,
+                      },
                     },
-                  },
-                ],
-              },
-            ],
-            config: { systemInstruction: SYSTEM_INSTRUCTION },
-          });
+                  ],
+                },
+              ],
+              config: { systemInstruction: SYSTEM_INSTRUCTION },
+            })
+          );
 
           const replyText = followUp.text || 'Your appointment has been confirmed!';
           history.push({ role: 'model', content: replyText });
@@ -249,7 +264,7 @@ export async function handleWhatsAppMessage({
     await saveSession(fromNumber, history);
     return reply;
   } catch (err) {
-    console.error('[Gemini Agent Error]:', err);
+    console.error('[Gemini Agent Error / Fallback Activated]:', err);
     return handleSimulatedAgent(userMessage, fromNumber, history, session);
   }
 }

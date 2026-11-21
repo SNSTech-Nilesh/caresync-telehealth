@@ -6,7 +6,7 @@ export async function transcribeAudioBuffer(buffer: Buffer, mimeType = 'audio/we
   try {
     const base64Audio = buffer.toString('base64');
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.8-flash',
       contents: [
         {
           role: 'user',
