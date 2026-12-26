@@ -105,10 +105,10 @@ export async function POST(req: NextRequest) {
         if (cleanUser.length >= 3) {
           try {
             await prisma.$executeRaw`
-              UPDATE DoctorProfile SET username = ${cleanUser} WHERE id = ${doctorProfile.id}
+              UPDATE "DoctorProfile" SET username = ${cleanUser} WHERE id = ${doctorProfile.id}
             `;
             await prisma.$executeRaw`
-              UPDATE User SET username = ${cleanUser} WHERE id = ${user.id}
+              UPDATE "User" SET username = ${cleanUser} WHERE id = ${user.id}
             `;
           } catch (_) {}
         }

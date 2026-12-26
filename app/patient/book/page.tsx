@@ -17,7 +17,7 @@ import {
   ArrowLeft,
   ShieldCheck,
 } from 'lucide-react';
-import { generateGoogleCalendarUrl } from '@/lib/services/gmeet-service';
+import { generateGoogleCalendarUrl } from '@/lib/services/calendar-url';
 
 interface TimeSlot {
   time: string;

@@ -45,6 +45,7 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bookingNotice, setBookingNotice] = useState<string | null>(null);
 
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -54,6 +55,20 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
       const detail = e.detail || {};
       if (detail.mode) setAuthMode(detail.mode);
       if (detail.role) setRole(detail.role);
+      if (detail.reason === 'booking') {
+        setBookingNotice(
+          'Sign in or create an account to confirm your consultation. All your selected options are saved.'
+        );
+      } else {
+        setBookingNotice(null);
+      }
+      if (detail.prefillPhone) {
+        setPhoneNumber(detail.prefillPhone);
+        setSignupPhone(detail.prefillPhone);
+      }
+      if (detail.prefillName) {
+        setFullName(detail.prefillName);
+      }
       setError(null);
       setLoginStep('PHONE');
       setOtp(['', '', '', '', '', '']);
@@ -86,6 +101,7 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
     setIsOpen(false);
     setError(null);
     setLoading(false);
+    setBookingNotice(null);
   };
 
   // SEND OTP
@@ -108,11 +124,18 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
       const res = await fetch('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phoneNumber: formattedPhone, role }),
+        body: JSON.stringify({ phoneNumber: formattedPhone, role, mode: authMode }),
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to send OTP');
+      if (!res.ok) {
+        if (data.userNotFound) {
+          setAuthMode('SIGNUP');
+        } else if (data.userExists) {
+          setAuthMode('LOGIN');
+        }
+        throw new Error(data.error || 'Failed to send OTP');
+      }
 
       setLoginStep('OTP');
       setOtp(['', '', '', '', '', '']);
@@ -162,8 +185,11 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
       if (role === 'DOCTOR') {
         router.push('/doctor/dashboard');
       } else {
-        // Crucial: Stay right at the top of the hero section!
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        const hasPendingDraft =
+          typeof window !== 'undefined' && sessionStorage.getItem('caresync_booking_draft');
+        if (!hasPendingDraft) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
       }
     } catch (err: any) {
       setError(err.message);
@@ -211,7 +237,11 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
       if (role === 'DOCTOR') {
         router.push('/doctor/dashboard');
       } else {
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        const hasPendingDraft =
+          typeof window !== 'undefined' && sessionStorage.getItem('caresync_booking_draft');
+        if (!hasPendingDraft) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
       }
     } catch (err: any) {
       setError(err.message);
@@ -252,6 +282,17 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Pending Booking Notice */}
+        {bookingNotice && (
+          <div className="mb-4 p-3 rounded-2xl bg-blue-50/90 border border-blue-200/80 text-xs text-blue-900 flex items-start gap-2.5 shadow-2xs">
+            <Sparkles className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+            <div className="leading-snug">
+              <span className="font-bold block text-blue-950">Almost there!</span>
+              <span className="text-blue-800/90">{bookingNotice}</span>
+            </div>
+          </div>
+        )}
 
         {/* Auth Mode Toggle Tabs (Sign In vs Create Account) */}
         <div className="grid grid-cols-2 gap-1 bg-[#f8fafc] border border-[#e2e8f0] p-1 rounded-2xl mb-4">
@@ -350,7 +391,7 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
         {authMode === 'LOGIN' && (
           <div>
             {loginStep === 'PHONE' ? (
-              <form onSubmit={handleSendOtp} className="space-y-4">
+              <form onSubmit={handleSendOtp} autoComplete="off" className="space-y-4">
                 <div>
                   <label htmlFor="auth-modal-phone" className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
                     {role === 'DOCTOR' ? 'Physician Mobile Number' : 'Patient Mobile Number'}
@@ -362,6 +403,7 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
                     <input
                       id="auth-modal-phone"
                       type="tel"
+                      autoComplete="off"
                       required
                       autoFocus
                       value={phoneNumber.replace(/^\+91/, '')}
@@ -458,7 +500,7 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
 
         {/* SIGN UP FORM */}
         {authMode === 'SIGNUP' && (
-          <form onSubmit={handleSignup} className="space-y-3.5">
+          <form onSubmit={handleSignup} autoComplete="off" className="space-y-3.5">
             <div>
               <label htmlFor="auth-modal-signup-name" className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
                 {role === 'DOCTOR' ? 'Physician Full Name & Title *' : 'Full Name *'}

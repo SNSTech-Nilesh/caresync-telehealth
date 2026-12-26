@@ -37,12 +37,32 @@ export async function POST(req: NextRequest) {
       include: { doctorProfile: true },
     });
 
+    if (user && user.role !== role) {
+      return NextResponse.json(
+        {
+          error:
+            user.role === 'DOCTOR'
+              ? 'This phone number is registered as a Doctor account and cannot be used as a Patient.'
+              : 'This phone number is registered as a Patient account and cannot be used as a Doctor.',
+        },
+        { status: 403 }
+      );
+    }
+
     if (!user) {
-      const defaultPatientName = phoneNumber.includes('9876500001') ? 'Nilesh Gaur' : 'Patient';
+      if (!name || !String(name).trim()) {
+        return NextResponse.json(
+          {
+            error: 'Account not found. Please register with your full name first.',
+            registrationRequired: true,
+          },
+          { status: 404 }
+        );
+      }
       user = await prisma.user.create({
         data: {
           phoneNumber,
-          name: name || (role === 'DOCTOR' ? 'Dr. Priya Sharma, MD' : defaultPatientName),
+          name: String(name).trim(),
           role,
         },
         include: { doctorProfile: true },
@@ -65,7 +85,7 @@ export async function POST(req: NextRequest) {
     if (user.doctorProfile) {
       try {
         const rawRes = await prisma.$queryRaw<any[]>`
-          SELECT username FROM DoctorProfile WHERE id = ${user.doctorProfile.id} LIMIT 1
+          SELECT username FROM "DoctorProfile" WHERE id = ${user.doctorProfile.id} LIMIT 1
         `;
         if (rawRes?.[0]?.username) {
           username = rawRes[0].username;

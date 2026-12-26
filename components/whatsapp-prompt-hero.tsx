@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import AudioWaveVisualizer from '@/components/audio-wave-visualizer';
 import { prepareConversationalSpeech } from '@/lib/ai/speech-cleaner';
+import { useAuth, openAuthModal } from '@/lib/hooks/use-auth';
 
 interface WhatsAppPromptHeroProps {
   onBookingSuccess?: () => void;
@@ -39,9 +40,25 @@ interface ClinicalResponse {
 }
 
 export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptHeroProps) {
+  const { user } = useAuth();
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
-  const [simulatedPhone] = useState('+919876500001');
+  const [guestSessionPhone, setGuestSessionPhone] = useState<string>('');
+
+  // Generate an isolated per-session guest phone when logged out so we never leak another user's name/history
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const key = 'caresync_guest_chat_phone';
+    let stored = sessionStorage.getItem(key);
+    if (!stored) {
+      const randomDigits = Math.floor(10000000 + Math.random() * 90000000);
+      stored = `+9199${randomDigits}`;
+      sessionStorage.setItem(key, stored);
+    }
+    setGuestSessionPhone(stored);
+  }, []);
+
+  const simulatedPhone = user?.phoneNumber || guestSessionPhone || '+919900000000';
 
   // Active Clinical Response (Rendered cleanly INSIDE the main box, never detached underneath)
   const [activeResponse, setActiveResponse] = useState<ClinicalResponse | null>(null);
@@ -63,6 +80,8 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
   const voiceModeRef = useRef(false);
   const voiceStateRef = useRef<VoiceState>('idle');
   const speechLanguageRef = useRef<'hi-IN' | 'en-IN'>('hi-IN');
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const handleSendRef = useRef<(messageText?: string) => Promise<void>>(async () => {});
 
   useEffect(() => {
     voiceModeRef.current = voiceMode;
@@ -76,7 +95,73 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
     speechLanguageRef.current = speechLanguage;
   }, [speechLanguage]);
 
+  // Preload browser speech synthesis voices reliably (Chrome/Safari load asynchronously)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return;
+    const loadVoices = () => {
+      const v = window.speechSynthesis.getVoices();
+      if (v && v.length > 0) {
+        voicesRef.current = v;
+      }
+    };
+    loadVoices();
+    window.speechSynthesis.onvoiceschanged = loadVoices;
+    return () => {
+      if (window.speechSynthesis) {
+        window.speechSynthesis.onvoiceschanged = null;
+      }
+    };
+  }, []);
+
   const cleanForSpeech = (text: string) => prepareConversationalSpeech(text);
+
+  const resolvePreferredVoice = (cleaned: string): { voice: SpeechSynthesisVoice | null; lang: string } => {
+    const voices =
+      voicesRef.current.length > 0
+        ? voicesRef.current
+        : typeof window !== 'undefined' && window.speechSynthesis
+        ? window.speechSynthesis.getVoices()
+        : [];
+
+    const hasDevanagari = /[\u0900-\u097F]/.test(cleaned);
+    const hasRomanHindi = /\b(namaste|hai|hain|karna|chahiye|naam|kripya|bataiye|kal|subah|shaam|mujhe|aapki|aapka|aap|kya|hui|dard|pet|bukhar|baje|haan|nahi|theek|ji|mein|se|ke|ko|ka|ki|maafi|chahti|hoon|gayi)\b/i.test(
+      cleaned
+    );
+    const isHindi = hasDevanagari || hasRomanHindi || speechLanguageRef.current === 'hi-IN';
+
+    const excludedVoices =
+      /Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Fred|Good News|Hysterical|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley/i;
+
+    const cleanVoices = voices.filter((v) => !excludedVoices.test(v.name));
+    const pool = cleanVoices.length > 0 ? cleanVoices : voices;
+
+    if (isHindi) {
+      const hindiVoice =
+        pool.find((v) => /Google\s*हिन्दी|Google\s*hi/i.test(v.name)) ||
+        pool.find((v) => /Lekha|Kiyara|Neerja/i.test(v.name)) ||
+        pool.find((v) => v.lang.replace('_', '-').toLowerCase().startsWith('hi') && /Google|Natural|Siri/i.test(v.name)) ||
+        pool.find((v) => v.lang.replace('_', '-').toLowerCase().startsWith('hi'));
+
+      if (hindiVoice) return { voice: hindiVoice, lang: hindiVoice.lang };
+    }
+
+    const englishVoice =
+      pool.find(
+        (v) =>
+          v.lang.startsWith('en') &&
+          /Google/i.test(v.name) &&
+          /Female|UK English|US English|India|Natural/i.test(v.name)
+      ) ||
+      pool.find((v) => v.lang.startsWith('en') && /Google/i.test(v.name)) ||
+      pool.find((v) => /Samantha|Karen|Tara|Moira|Tessa|Veena|Isha|Siri/i.test(v.name)) ||
+      pool.find((v) => v.lang.replace('_', '-').toLowerCase() === 'en-in') ||
+      pool.find((v) => v.lang.startsWith('en'));
+
+    return {
+      voice: englishVoice || null,
+      lang: englishVoice?.lang || (isHindi ? 'hi-IN' : 'en-IN'),
+    };
+  };
 
   const extractSlotsFromText = (text: string): string[] => {
     const slotRegex = /\b(\d{1,2}:\d{2}\s*(?:AM|PM|am|pm))\b/gi;
@@ -134,8 +219,10 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
       };
 
       recognition.onresult = (event: any) => {
+        if (isSpeakingRef.current) return;
+
         let currentTranscript = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        for (let i = 0; i < event.results.length; i++) {
           currentTranscript += event.results[i][0].transcript;
         }
 
@@ -148,9 +235,10 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
           silenceTimerRef.current = setTimeout(() => {
             if (trimmed && voiceModeRef.current && !isProcessingRef.current) {
               try {
+                recognition.onend = null;
                 recognition.stop();
               } catch (_) {}
-              handleSend(trimmed);
+              handleSendRef.current(trimmed);
             }
           }, 1400);
         }
@@ -234,16 +322,15 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
       activeUtteranceRef.current = utterance;
       (window as any).__mayaUtterance = utterance;
 
-      const isHindiOrRajasthani = /[\u0900-\u097F]/.test(cleaned);
-      const voices = window.speechSynthesis.getVoices();
-      const voice =
-        voices.find(
-          (v) =>
-            (isHindiOrRajasthani ? v.lang.startsWith('hi') : v.lang.startsWith('en')) &&
-            (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Siri') || v.name.includes('Samantha'))
-        ) || voices[0];
+      const { voice, lang } = resolvePreferredVoice(cleaned);
+      if (voice) {
+        utterance.voice = voice;
+      }
+      utterance.lang = lang;
 
-      if (voice) utterance.voice = voice;
+      // Mark speaking BEFORE calling speak() so recognition.onend cannot race and cancel TTS
+      isSpeakingRef.current = true;
+      setVoiceState('maya_speaking');
 
       const finishSpeaking = () => {
         isSpeakingRef.current = false;
@@ -254,7 +341,7 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
         if (voiceModeRef.current) {
           // Pause 350ms to allow audio pipeline to switch smoothly before listening
           setTimeout(() => {
-            if (voiceModeRef.current && !isSpeakingRef.current) {
+            if (voiceModeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
               startListening();
             }
           }, 350);
@@ -326,12 +413,13 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
    */
   const handleSend = async (messageText?: string) => {
     const textToSend = (messageText || prompt).trim();
-    if (!textToSend || loading) return;
+    if (!textToSend || isProcessingRef.current) return;
 
     if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
     setLoading(true);
     isProcessingRef.current = true;
     setVoiceState('processing');
+    setVoiceError(null);
 
     try {
       const res = await fetch('/api/webhooks/whatsapp', {
@@ -339,16 +427,28 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           from: simulatedPhone,
+          channel: 'WEB_CHAT',
+          isAuthenticated: Boolean(user),
+          authenticatedUserId: user?.id,
+          authenticatedPhone: user?.phoneNumber,
+          authenticatedName: user?.name,
           message: textToSend,
         }),
       });
 
       const data = await res.json();
-      if (data.reply) {
+      if (res.ok && data.reply) {
+        if (data.authRequired) {
+          openAuthModal('LOGIN', 'PATIENT', {
+            reason: 'Please log in to confirm your booking or view your appointments.',
+          });
+        }
         const meetLink = extractMeetLink(data.reply);
         const slots = extractSlotsFromText(data.reply);
         const isConfirmed =
           data.reply.includes('Confirmed') ||
+          data.reply.includes('confirm ho gayi') ||
+          data.reply.includes('confirmed!') ||
           data.reply.includes('बुक हो गया') ||
           data.reply.includes('पक्को व्हे गयो') ||
           data.reply.includes('सफलतापूर्वक') ||
@@ -381,16 +481,30 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
         }
       } else {
         isProcessingRef.current = false;
-        setVoiceState('idle');
+        setVoiceError(data?.error || 'Could not get a response from Maya. Please try again.');
+        if (voiceModeRef.current) {
+          startListening();
+        } else {
+          setVoiceState('idle');
+        }
       }
     } catch (err) {
       console.error('Error contacting Maya:', err);
       isProcessingRef.current = false;
-      setVoiceState('idle');
+      setVoiceError('Connection error while contacting Maya. Please try again.');
+      if (voiceModeRef.current) {
+        startListening();
+      } else {
+        setVoiceState('idle');
+      }
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    handleSendRef.current = handleSend;
+  });
 
   return (
     <div className="w-full max-w-[92vw] sm:max-w-[85vw] lg:w-[65vw] lg:max-w-[960px] mx-auto shrink-0 transition-none">

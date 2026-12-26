@@ -46,40 +46,67 @@ export function prepareConversationalSpeech(text: string): string {
 
   let spoken = text;
 
-  // Language detection
+  // Language detection (supports Devanagari, Hinglish, Rajasthani, and English)
   const isRajasthani = /खम्मा|घणी|म्हाने|आपरो|काल्ह|व्हे|सा'ब|पक्को|चावो|कांई|पधार|टेम/i.test(spoken);
-  const isHindi = /[\u0900-\u097F]/.test(spoken);
-  const isConfirmed = /confirmed|पक्को|पक्का|कन्फर्म|बुक हो गया|बुक व्हे गयो|सफलतापूर्वक|booked/i.test(spoken);
+  const isDevanagari = /[\u0900-\u097F]/.test(spoken);
+  const isHinglish = /\b(namaste|hai|hain|karna|chahiye|naam|kripya|bataiye|kal|subah|shaam|mujhe|aapki|aapka|aap|kya|hui|dard|pet|baje|haan|nahi|theek|ji|mein|se|ke|ko|ka|ki|maafi|chahti|hoon|gayi|slot|chahengi)\b/i.test(
+    spoken
+  );
+  const isHindi = isDevanagari || isHinglish;
 
-  // 1. If this is an appointment confirmation, speak ONLY the essential 1-2 sentence confirmation:
+  // Match genuine confirmation ONLY (never match "fully booked" or "already booked")
+  const isNegativeBooked = /fully booked|already booked|pehle hi.*book|not available|koi.*slot available nahi/i.test(
+    spoken
+  );
+  const isConfirmed =
+    !isNegativeBooked &&
+    /successfully book|appointment.*confirm|is confirmed|बुक हो गई|बुक हो गया|पक्को व्हे गयो|सफलतापूर्वक/i.test(
+      spoken
+    );
+
+  // 1. If this is an appointment confirmation, speak ONLY the essential 1-sentence confirmation:
   if (isConfirmed) {
     const timeMatch = spoken.match(/(\d{1,2}(?::\d{2})?\s*(?:AM|PM|बजे|बजे रो|बजे का)?)/i);
     const rawTime = timeMatch ? timeMatch[0].replace(/\s*(?:का|रो)$/, '') : '';
-    const spokenTime = formatTimeForSpeech(rawTime, isHindi);
-    const isTomorrow = /काल्ह|कल|tomorrow/i.test(spoken);
+    const spokenTime = formatTimeForSpeech(rawTime, isDevanagari);
+    const isTomorrow = /काल्ह|कल|\bkal\b|tomorrow/i.test(spoken);
 
     if (isRajasthani) {
       const dateText = isTomorrow ? 'काल्ह' : '';
       const whenText = [dateText, spokenTime].filter(Boolean).join(' ');
-      return `आपरो अपॉइंटमेंट ${whenText ? whenText + ' ' : ''}डॉक्टर प्रिया शर्मा साथे पक्को व्हे गयो है सा। पूरी जानकारी और लिंक आपरे फोन पर भेज दी है।`;
+      return `आपरो अपॉइंटमेंट ${whenText ? whenText + ' ' : ''}डॉक्टर प्रिया शर्मा साथे पक्को व्हे गयो है सा।`;
     } else if (isHindi) {
       const dateText = isTomorrow ? 'कल' : '';
       const whenText = [dateText, spokenTime].filter(Boolean).join(' ');
-      return `आपका अपॉइंटमेंट ${whenText ? whenText + ' ' : ''}डॉक्टर प्रिया शर्मा के साथ बुक हो गया है। पूरी जानकारी और लिंक आपके फोन पर भेज दिया गया है।`;
+      return `Aapka appointment ${whenText ? whenText + ' ' : ''}Doctor Priya Sharma ke saath confirm ho gaya hai. Poori details screen par hain.`;
     } else {
       const dateText = isTomorrow ? 'tomorrow' : '';
       const whenText = [dateText, spokenTime ? 'at ' + spokenTime : ''].filter(Boolean).join(' ');
-      return `Your appointment ${whenText ? whenText + ' ' : ''}with Doctor Priya Sharma is confirmed. We have sent the details to your phone.`;
+      return `Your appointment ${whenText ? whenText + ' ' : ''}with Doctor Priya Sharma is confirmed. Details are on your screen.`;
     }
   }
 
-  // 2. Strip URLs completely
-  spoken = spoken.replace(/https?:\/\/\S+/g, '');
+  // 1b. If the reply is listing multiple time slots, summarize instead of reading every slot aloud
+  const timeMatches = spoken.match(/\b\d{1,2}:\d{2}\s*(?:AM|PM)\b/gi) || [];
+  if (timeMatches.length >= 3) {
+    const firstSlot = timeMatches[0];
+    const lastSlot = timeMatches[Math.min(timeMatches.length - 1, 7)];
+    return isHindi
+      ? `${firstSlot} se ${lastSlot} tak slots available hain. Aap kaun sa time aur visit type rakhna chahenge?`
+      : `Slots are available from ${firstSlot} to ${lastSlot}. Which time and visit type would you prefer?`;
+  }
 
-  // 3. Strip all emojis
+  // 2. Drop bullet-point detail lines (e.g. "- **Patient Name:** ...") so only main points are spoken
+  spoken = spoken
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*[-•*]\s*\*?\*?(Patient|Doctor|Date|Visit|Location|Reason|Consultation|Booking)/i.test(line))
+    .join('\n');
+
+  // 3. Strip URLs and emojis
+  spoken = spoken.replace(/https?:\/\/\S+/g, '');
   spoken = spoken.replace(/[\p{Extended_Pictographic}\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}]/gu, '');
 
-  // 4. Strip redundant clinic branding from voice
+  // 4. Strip redundant clinic branding and metadata
   spoken = spoken.replace(/CareSync(?:\s+Health(?:\s+&\s+Telehealth)?(?:\s+Clinic)?)?\s*में/gi, 'क्लिनिक में');
   spoken = spoken.replace(/CareSync(?:\s+Health(?:\s+&\s+Telehealth)?(?:\s+Clinic)?)?/gi, '');
   spoken = spoken.replace(/\(\d{1,2}\s+[^\)]+\)/g, '');
@@ -100,7 +127,7 @@ export function prepareConversationalSpeech(text: string): string {
   spoken = spoken.replace(/\bबजे\s*(?:बजे)+\b/g, 'बजे');
   spoken = spoken.replace(/\b(baje)\s*(?:baje)+\b/gi, 'baje');
 
-  // 7. Strip repeated "खम्मा घणी" in follow-ups (keep at most one at start)
+  // 7. Strip repeated "खम्मा घणी" in follow-ups
   const khammaMatches = spoken.match(/खम्मा\s*घणी/g);
   if (khammaMatches && khammaMatches.length > 1) {
     let count = 0;
@@ -110,11 +137,11 @@ export function prepareConversationalSpeech(text: string): string {
     });
   }
 
-  // 8. Fix repeated "सा" (e.g. "सा सा" -> "सा", "12 बजे सा" -> "12 बजे")
+  // 8. Fix repeated "सा"
   spoken = spoken.replace(/सा\s+सा\b/g, 'सा');
   spoken = spoken.replace(/(\b\d{1,2}(?::\d{2})?\s*बजे)\s*सा\b/gi, '$1');
 
-  // 9. Clean unnatural textbook words & model artifacts
+  // 9. Clean unnatural textbook words
   spoken = spoken.replace(/निम्नलिखित/g, '');
   spoken = spoken.replace(/अधोलिखित/g, '');
   spoken = spoken.replace(/इण मुजब है सा/g, 'है');
@@ -124,10 +151,10 @@ export function prepareConversationalSpeech(text: string): string {
 
   // 10. Format inline times cleanly
   spoken = spoken.replace(/(\d{1,2}):00\s*(AM|PM)/gi, (_, h, mod) => {
-    return isHindi ? formatTimeForSpeech(`${h} ${mod}`, true) : `${h} ${mod}`;
+    return isDevanagari ? formatTimeForSpeech(`${h} ${mod}`, true) : `${h} ${mod}`;
   });
   spoken = spoken.replace(/(\d{1,2}):(\d{2})\s*(AM|PM)/gi, (_, h, m, mod) => {
-    return isHindi ? formatTimeForSpeech(`${h}:${m} ${mod}`, true) : `${h}:${m} ${mod}`;
+    return isDevanagari ? formatTimeForSpeech(`${h}:${m} ${mod}`, true) : `${h}:${m} ${mod}`;
   });
 
   // Re-verify no double 'बजे बजे' after time formatting
@@ -145,15 +172,19 @@ export function prepareConversationalSpeech(text: string): string {
   // 13. Normalize punctuation and spaces
   spoken = spoken.replace(/\((.*?)\)/g, ' $1 ');
   spoken = spoken.replace(/!+/g, '. ');
-  spoken = spoken.replace(/[\r\n]+/g, ' ');
+  spoken = spoken.replace(/[\r\n]+/g, '. ');
+  spoken = spoken.replace(/\.\s*\./g, '.');
   spoken = spoken.replace(/\s+/g, ' ').trim();
 
-  // 14. Keep spoken reply concise: at most 2 direct, clear sentences
-  const rawSentences = spoken.split(/(?<=[.?!।])\s+/).map((s) => s.trim()).filter(Boolean);
+  // 14. Keep spoken reply concise: at most 2 direct, clear sentences (lead + operative question)
+  const rawSentences = spoken
+    .split(/(?<=[.?!।])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 2);
+
   if (rawSentences.length > 2) {
-    // Preserve the operative question (e.g. asking which time they prefer)
     const questionSentence = rawSentences.find((s) =>
-      /चावो|चाहते|prefer|which|time|\?|बजे|खाली/i.test(s)
+      /चावो|चाहते|चाहती|chaheng|prefer|which|time|\?|बजे|खाली|batao|bataiye/i.test(s)
     );
     if (questionSentence && questionSentence !== rawSentences[0]) {
       spoken = `${rawSentences[0]} ${questionSentence}`;
@@ -164,9 +195,11 @@ export function prepareConversationalSpeech(text: string): string {
     spoken = rawSentences.join(' ');
   }
 
-  // Final sanity cleanup of duplicate words
+  // Final sanity cleanup
   spoken = spoken.replace(/\bबजे\s*(?:बजे)+\b/g, 'बजे');
-  spoken = spoken.replace(/[।\.\s]+$/, '।');
+  if (isDevanagari && !/[।?!]$/.test(spoken)) {
+    spoken = spoken.replace(/\.*$/, '।');
+  }
 
   return spoken;
 }

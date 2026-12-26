@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     if (usernameParam) {
       try {
         const rawRes = await prisma.$queryRaw<any[]>`
-          SELECT id FROM DoctorProfile WHERE username = ${usernameParam} LIMIT 1
+          SELECT id FROM "DoctorProfile" WHERE username = ${usernameParam} LIMIT 1
         `;
         if (rawRes?.[0]?.id) {
           doctor = await prisma.doctorProfile.findUnique({
@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
     let username = 'drpriyasharma';
     try {
       const rawRes = await prisma.$queryRaw<any[]>`
-        SELECT username FROM DoctorProfile WHERE id = ${doctor.id} LIMIT 1
+        SELECT username FROM "DoctorProfile" WHERE id = ${doctor.id} LIMIT 1
       `;
       if (rawRes?.[0]?.username) {
         username = rawRes[0].username;
@@ -156,7 +156,7 @@ export async function PATCH(req: NextRequest) {
 
       // Check for collisions with other doctors
       const existing = await prisma.$queryRaw<any[]>`
-        SELECT id FROM DoctorProfile WHERE username = ${cleanUsername} AND id != ${targetDoctorId} LIMIT 1
+        SELECT id FROM "DoctorProfile" WHERE username = ${cleanUsername} AND id != ${targetDoctorId} LIMIT 1
       `;
       if (existing && existing.length > 0) {
         return NextResponse.json(
@@ -165,9 +165,9 @@ export async function PATCH(req: NextRequest) {
         );
       }
 
-      // Persist username in SQLite
+      // Persist username in Supabase
       await prisma.$executeRaw`
-        UPDATE DoctorProfile SET username = ${cleanUsername} WHERE id = ${targetDoctorId}
+        UPDATE "DoctorProfile" SET username = ${cleanUsername} WHERE id = ${targetDoctorId}
       `;
     }
 

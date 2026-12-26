@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
-import { getDoctorAvailableSlots, bookAppointment } from '@/lib/services/booking-service';
+import { getDoctorAvailableSlots, bookAppointment, getPatientsAheadCount } from '@/lib/services/booking-service';
 
 export async function GET(req: NextRequest) {
   try {
@@ -21,39 +21,58 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ date, slots });
     }
 
-    // 2. Doctor's appointments query
+    // 2. Doctor's appointments query: Doctor sees all appointments scheduled for them
     if (doctorId) {
       const appointments = await prisma.appointment.findMany({
         where: { doctorId },
-        include: { patient: true },
+        include: { patient: true, doctor: true },
         orderBy: { scheduledAt: 'asc' },
       });
       return NextResponse.json({ appointments });
     }
 
-    // 3. Patient's appointments query
+    // 3. Patient's appointments query: Patient only sees their own appointments
     if (patientPhone) {
-      const patient = await prisma.user.findUnique({
-        where: { phoneNumber: patientPhone },
+      const cleanDigits = patientPhone.replace(/\D/g, '');
+      const last10 = cleanDigits.slice(-10);
+
+      const patient = await prisma.user.findFirst({
+        where: {
+          OR: [
+            { phoneNumber: patientPhone },
+            { phoneNumber: `+91${last10}` },
+            { phoneNumber: last10 },
+          ],
+        },
       });
 
       if (!patient) return NextResponse.json({ appointments: [] });
 
       const appointments = await prisma.appointment.findMany({
         where: { patientId: patient.id },
-        include: { doctor: true },
-        orderBy: { scheduledAt: 'asc' },
+        include: { doctor: true, patient: true },
+        orderBy: { scheduledAt: 'desc' },
       });
-      return NextResponse.json({ appointments });
+
+      const enrichedAppointments = await Promise.all(
+        appointments.map(async (appt) => {
+          if (appt.status === 'CHECKED_IN' && appt.tokenNumber) {
+            const patientsAhead = await getPatientsAheadCount(
+              appt.doctorId,
+              appt.tokenNumber,
+              appt.scheduledAt
+            );
+            return { ...appt, patientsAhead };
+          }
+          return appt;
+        })
+      );
+
+      return NextResponse.json({ appointments: enrichedAppointments });
     }
 
-    // Fallback: Return all appointments (for demo dashboard overview)
-    const allAppointments = await prisma.appointment.findMany({
-      include: { doctor: true, patient: true },
-      orderBy: { scheduledAt: 'asc' },
-    });
-
-    return NextResponse.json({ appointments: allAppointments });
+    // Default: Never leak patient records without specific doctor or patient identifier
+    return NextResponse.json({ appointments: [] });
   } catch (error) {
     console.error('[Appointments GET Error]:', error);
     return NextResponse.json({ error: 'Failed to fetch appointments' }, { status: 500 });
@@ -66,10 +85,23 @@ export async function POST(req: NextRequest) {
     const {
       patientPhone,
       patientName,
+      bookedForName,
+      relation,
+      gender,
+      dateOfBirth,
       doctorId,
       scheduledAt,
       appointmentType = 'ONLINE',
       chiefComplaint,
+      source = 'WEB',
+      bloodPressure,
+      heartRate,
+      oxygenSaturation,
+      bodyTemperature,
+      respiratoryRate,
+      height,
+      weight,
+      checkInNow,
     } = body;
 
     if (!patientPhone || !patientName || !scheduledAt) {
@@ -82,11 +114,25 @@ export async function POST(req: NextRequest) {
     const appointment = await bookAppointment({
       patientPhone,
       patientName,
+      bookedForName,
+      relation,
+      gender,
+      dateOfBirth,
       doctorId,
       scheduledAt,
       appointmentType,
       chiefComplaint,
-      source: 'WEB',
+      source,
+      checkInNow: Boolean(checkInNow),
+      vitals: {
+        bloodPressure,
+        heartRate,
+        oxygenSaturation,
+        bodyTemperature,
+        respiratoryRate,
+        height,
+        weight,
+      },
     });
 
     return NextResponse.json({ success: true, appointment });
