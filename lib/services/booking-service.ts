@@ -32,6 +32,9 @@ export async function getDoctorAvailableSlots({
 
   if (!doctor) throw new Error('Doctor profile not found');
 
+  if (appointmentType === 'ONLINE' && !doctor.isOnlineEnabled) return [];
+  if (appointmentType === 'OFFLINE' && !doctor.isOfflineEnabled) return [];
+
   const targetDate = new Date(`${date}T00:00:00`);
   const dayOfWeek = targetDate.getDay(); // 0 = Sun, 1 = Mon...
 
@@ -96,27 +99,159 @@ export async function getDoctorAvailableSlots({
   return slots;
 }
 
+export interface PatientVitalsInput {
+  bloodPressure?: string;
+  heartRate?: string;
+  oxygenSaturation?: string;
+  bodyTemperature?: string;
+  respiratoryRate?: string;
+  height?: string;
+  weight?: string;
+}
+
+function generateBookingCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 7; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+function getDayBounds(date = new Date()): { dayStart: Date; dayEnd: Date } {
+  const dayStart = new Date(date);
+  dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(date);
+  dayEnd.setHours(23, 59, 59, 999);
+  return { dayStart, dayEnd };
+}
+
+async function getNextDailyTokenNumber(doctorId: string, appointmentDate: Date): Promise<number> {
+  const { dayStart, dayEnd } = getDayBounds(appointmentDate);
+  const agg = await prisma.appointment.aggregate({
+    where: {
+      doctorId,
+      scheduledAt: { gte: dayStart, lte: dayEnd },
+      tokenNumber: { not: null },
+    },
+    _max: { tokenNumber: true },
+  });
+  return (agg._max.tokenNumber || 0) + 1;
+}
+
+/**
+ * Counts how many checked-in patients are currently ahead of a given token on that appointment day.
+ */
+export async function getPatientsAheadCount(
+  doctorId: string,
+  tokenNumber: number,
+  scheduledAt: Date | null
+): Promise<number> {
+  const { dayStart, dayEnd } = getDayBounds(scheduledAt || new Date());
+  return prisma.appointment.count({
+    where: {
+      doctorId,
+      status: 'CHECKED_IN',
+      scheduledAt: { gte: dayStart, lte: dayEnd },
+      tokenNumber: { lt: tokenNumber },
+    },
+  });
+}
+
+/**
+ * Checks in an In-Clinic (OFFLINE) patient by appointment ID or Booking ID and issues a sequential daily Token #.
+ */
+export async function checkInAppointment({
+  appointmentId,
+  bookingCode,
+}: {
+  appointmentId?: string;
+  bookingCode?: string;
+}) {
+  const cleanCode = bookingCode?.trim().toUpperCase();
+  if (!appointmentId && !cleanCode) {
+    throw new Error('Booking ID or appointment ID is required to check in.');
+  }
+
+  const appt = await prisma.appointment.findFirst({
+    where: appointmentId
+      ? { id: appointmentId }
+      : {
+          OR: [
+            { bookingCode: cleanCode },
+            { id: { startsWith: cleanCode!.toLowerCase() } },
+          ],
+        },
+    include: { patient: true, doctor: true },
+  });
+
+  if (!appt) {
+    throw new Error('No appointment found with that Booking ID.');
+  }
+
+  if (appt.appointmentType !== 'OFFLINE') {
+    throw new Error('Tokens are only issued for In-Clinic visits. Online visits use Google Meet.');
+  }
+
+  if (appt.status === 'CANCELLED') {
+    throw new Error('Cannot check in a cancelled appointment.');
+  }
+
+  if (appt.status === 'COMPLETED') {
+    throw new Error('This consultation is already marked as completed.');
+  }
+
+  if (appt.status === 'CHECKED_IN' && appt.tokenNumber) {
+    return appt;
+  }
+
+  const now = new Date();
+  const nextToken = await getNextDailyTokenNumber(appt.doctorId, appt.scheduledAt);
+
+  return prisma.appointment.update({
+    where: { id: appt.id },
+    data: {
+      status: 'CHECKED_IN',
+      tokenNumber: nextToken,
+      checkedInAt: now,
+    },
+    include: { patient: true, doctor: true },
+  });
+}
+
 /**
  * Creates an appointment (Invoked by both Web UI and WhatsApp AI Agent)
  */
 export async function bookAppointment({
   patientPhone,
   patientName,
+  bookedForName,
+  relation,
+  gender,
+  dateOfBirth,
   doctorId,
   scheduledAt,
   appointmentType = 'ONLINE',
   chiefComplaint,
   aiSymptomSummary,
   source = 'WEB',
+  vitals,
+  checkInNow = false,
 }: {
   patientPhone: string;
   patientName: string;
+  bookedForName?: string;
+  relation?: string;
+  gender?: string;
+  dateOfBirth?: string;
   doctorId?: string;
   scheduledAt: Date | string;
   appointmentType: 'ONLINE' | 'OFFLINE';
   chiefComplaint?: string;
   aiSymptomSummary?: string;
-  source?: 'WEB' | 'WHATSAPP';
+  source?: 'WEB' | 'WHATSAPP' | 'DOCTOR_ADMIN';
+  vitals?: PatientVitalsInput;
+  checkInNow?: boolean;
 }) {
   const scheduledDate = new Date(scheduledAt);
 
@@ -132,10 +267,23 @@ export async function bookAppointment({
 
   if (!doctor) throw new Error('Doctor profile not found');
 
+  if (appointmentType === 'ONLINE' && !doctor.isOnlineEnabled) {
+    throw new Error('Online video consultations are currently paused by the doctor.');
+  }
+  if (appointmentType === 'OFFLINE' && !doctor.isOfflineEnabled) {
+    throw new Error('In-clinic visits are currently paused by the doctor.');
+  }
+
   // Find or create Patient
   let patient = await prisma.user.findUnique({
     where: { phoneNumber: patientPhone },
   });
+
+  if (patient && patient.role === 'DOCTOR') {
+    throw new Error('This phone number belongs to a Doctor account and cannot be used for patient bookings.');
+  }
+
+  const isSelfBooking = !relation || relation.trim().toLowerCase() === 'self';
 
   if (!patient) {
     patient = await prisma.user.create({
@@ -145,12 +293,20 @@ export async function bookAppointment({
         role: 'PATIENT',
       },
     });
-  } else if (patientName && patient.name !== patientName) {
-    patient = await prisma.user.update({
-      where: { id: patient.id },
-      data: { name: patientName },
-    });
+  } else if (isSelfBooking && (bookedForName || patientName)) {
+    // If a "Self" booking arrives for an existing account (e.g. family member was booked first on a new number),
+    // ensure the account owner's name reflects the "Self" patient.
+    const selfName = (bookedForName || patientName).trim();
+    if (selfName && patient.name !== selfName) {
+      patient = await prisma.user.update({
+        where: { id: patient.id },
+        data: { name: selfName },
+      });
+    }
   }
+
+  const visitPatientName = (bookedForName || patientName || patient.name).trim();
+  const visitRelation = relation?.trim() || (bookedForName && bookedForName.trim() !== patient.name ? 'Family' : 'Self');
 
   // Conflict check: Ensure slot is not already taken
   const conflict = await prisma.appointment.findFirst({
@@ -169,7 +325,7 @@ export async function bookAppointment({
   let meetLink: string | null = null;
   if (appointmentType === 'ONLINE') {
     const meetResult = await createGoogleMeetLink({
-      patientName: patient.name,
+      patientName: visitPatientName,
       doctorName: doctor.fullName,
       startTime: scheduledDate,
       durationMinutes: doctor.slotDurationMinutes,
@@ -177,19 +333,46 @@ export async function bookAppointment({
     meetLink = meetResult.meetLink;
   }
 
+  // Generate unique 7-character Booking ID (e.g. ABC123X)
+  let bookingCode = generateBookingCode();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const exists = await prisma.appointment.findUnique({ where: { bookingCode } });
+    if (!exists) break;
+    bookingCode = generateBookingCode();
+  }
+
+  const shouldCheckInImmediately = Boolean(checkInNow && appointmentType === 'OFFLINE');
+  const now = new Date();
+  const initialTokenNumber = shouldCheckInImmediately
+    ? await getNextDailyTokenNumber(doctor.id, scheduledDate)
+    : null;
+
   // Create Appointment in Database
   const appointment = await prisma.appointment.create({
     data: {
+      bookingCode,
       patientId: patient.id,
+      bookedForName: visitPatientName,
+      relation: visitRelation,
+      ...(gender?.trim() ? { gender: gender.trim() } : {}),
+      ...(dateOfBirth?.trim() ? { dateOfBirth: dateOfBirth.trim() } : {}),
       doctorId: doctor.id,
       appointmentType,
       scheduledAt: scheduledDate,
       durationMinutes: doctor.slotDurationMinutes,
-      status: 'SCHEDULED',
+      status: shouldCheckInImmediately ? 'CHECKED_IN' : 'SCHEDULED',
+      ...(initialTokenNumber !== null ? { tokenNumber: initialTokenNumber, checkedInAt: now } : {}),
       meetLink,
       chiefComplaint,
       aiSymptomSummary,
       source,
+      ...(vitals?.bloodPressure ? { bloodPressure: vitals.bloodPressure } : {}),
+      ...(vitals?.heartRate ? { heartRate: vitals.heartRate } : {}),
+      ...(vitals?.oxygenSaturation ? { oxygenSaturation: vitals.oxygenSaturation } : {}),
+      ...(vitals?.bodyTemperature ? { bodyTemperature: vitals.bodyTemperature } : {}),
+      ...(vitals?.respiratoryRate ? { respiratoryRate: vitals.respiratoryRate } : {}),
+      ...(vitals?.height ? { height: vitals.height } : {}),
+      ...(vitals?.weight ? { weight: vitals.weight } : {}),
     },
     include: {
       doctor: true,
@@ -217,4 +400,61 @@ export async function bookAppointment({
   });
 
   return appointment;
+}
+
+export async function cancelLatestAppointment({ patientPhone }: { patientPhone: string }) {
+  const cleanPhone = patientPhone.replace(/^\+91/, '').slice(-10);
+  const patient = await prisma.user.findFirst({
+    where: { phoneNumber: { contains: cleanPhone } },
+  });
+
+  if (!patient) throw new Error('No patient record found for this phone number.');
+
+  const appointment = await prisma.appointment.findFirst({
+    where: {
+      patientId: patient.id,
+      status: 'SCHEDULED',
+    },
+    orderBy: { createdAt: 'desc' },
+    include: { doctor: true },
+  });
+
+  if (!appointment) throw new Error('No active scheduled appointment found to cancel.');
+
+  const updated = await prisma.appointment.update({
+    where: { id: appointment.id },
+    data: { status: 'CANCELLED' },
+  });
+
+  return {
+    success: true,
+    cancelled_id: updated.id,
+    doctor_name: appointment.doctor.fullName,
+    scheduled_at: appointment.scheduledAt,
+  };
+}
+
+export async function updatePatientName({
+  patientPhone,
+  newName,
+}: {
+  patientPhone: string;
+  newName: string;
+}) {
+  const cleanPhone = patientPhone.replace(/^\+91/, '').slice(-10);
+  const patient = await prisma.user.findFirst({
+    where: { phoneNumber: { contains: cleanPhone } },
+  });
+
+  if (!patient) throw new Error('No patient record found for this phone number.');
+
+  const updated = await prisma.user.update({
+    where: { id: patient.id },
+    data: { name: newName },
+  });
+
+  return {
+    success: true,
+    new_name: updated.name,
+  };
 }

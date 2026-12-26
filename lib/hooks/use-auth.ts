@@ -38,12 +38,13 @@ export function setStoredUser(user: AuthUser | null) {
 
 export function openAuthModal(
   mode: 'LOGIN' | 'SIGNUP' = 'LOGIN',
-  role: 'PATIENT' | 'DOCTOR' = 'PATIENT'
+  role: 'PATIENT' | 'DOCTOR' = 'PATIENT',
+  extra?: { reason?: string; prefillName?: string; prefillPhone?: string }
 ) {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(
     new CustomEvent('caresync_open_auth', {
-      detail: { mode, role },
+      detail: { mode, role, ...extra },
     })
   );
 }

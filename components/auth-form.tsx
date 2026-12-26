@@ -113,11 +113,18 @@ function AuthContent({ defaultMode }: LoginPageProps) {
       const res = await fetch('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phoneNumber: formattedPhone, role }),
+        body: JSON.stringify({ phoneNumber: formattedPhone, role, mode: authMode }),
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to send OTP code');
+      if (!res.ok) {
+        if (data.userNotFound) {
+          setAuthMode('SIGNUP');
+        } else if (data.userExists) {
+          setAuthMode('LOGIN');
+        }
+        throw new Error(data.error || 'Failed to send OTP code');
+      }
 
       setLoginStep('OTP');
       // Reset OTP digits
@@ -326,7 +333,7 @@ function AuthContent({ defaultMode }: LoginPageProps) {
           {authMode === 'LOGIN' && (
             <div>
               {loginStep === 'PHONE' ? (
-                <form onSubmit={handleSendOtp} className="space-y-5">
+                <form onSubmit={handleSendOtp} autoComplete="off" className="space-y-5">
                   <div>
                     <label
                       htmlFor="auth-phone"
@@ -341,6 +348,7 @@ function AuthContent({ defaultMode }: LoginPageProps) {
                       <input
                         id="auth-phone"
                         type="tel"
+                        autoComplete="off"
                         required
                         autoFocus
                         value={phoneNumber.replace(/^\+91/, '')}
@@ -440,7 +448,7 @@ function AuthContent({ defaultMode }: LoginPageProps) {
 
           {/* SIGN UP FORM */}
           {authMode === 'SIGNUP' && (
-            <form onSubmit={handleSignup} className="space-y-4">
+            <form onSubmit={handleSignup} autoComplete="off" className="space-y-4">
               <div>
                 <label
                   htmlFor="signup-name"

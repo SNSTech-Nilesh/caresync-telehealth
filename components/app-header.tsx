@@ -125,26 +125,6 @@ export default function AppHeader() {
   // 2. STANDARD APP HEADER (No center pill clutter, clean role separation)
   return (
     <>
-      {/* Top Micro Status Strip */}
-      <div className="bg-white/60 backdrop-blur-md border-b border-white/70 text-[#334155] text-xs py-2 px-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-beacon" />
-            <span className="font-bold text-[#0f172a]">Dr. Priya Sharma Clinic</span>
-            <span className="text-[#94a3b8] hidden sm:inline">•</span>
-            <span className="text-[#475569] hidden sm:inline">
-              Indiranagar, Bengaluru & Online Google Meet Consultations
-            </span>
-          </div>
-          <div className="flex items-center gap-3 text-[11px] font-medium text-[#475569]">
-            <span className="flex items-center gap-1 text-emerald-700">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-              <span>HIPAA & ABDM Verified</span>
-            </span>
-          </div>
-        </div>
-      </div>
-
       {/* Main Navigation Header - Organic Living Glass with blurred backdrop */}
       <header className="sticky top-0 z-40 bg-white/75 backdrop-blur-xl border-b border-white/80 shadow-[0_4px_24px_rgba(15,23,42,0.03)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">

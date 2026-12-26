@@ -21,30 +21,20 @@ export default function AnimatedCounter({
 }: AnimatedCounterProps) {
   const [currentValue, setCurrentValue] = useState(0);
   const containerRef = useRef<HTMLSpanElement>(null);
-  const hasAnimatedRef = useRef(false);
+  const lastAnimatedValueRef = useRef(0);
 
   useEffect(() => {
-    // Check if element is in viewport or trigger on mount
-    const observer = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting && !hasAnimatedRef.current) {
-            hasAnimatedRef.current = true;
-            animate();
-          }
-        });
-      },
-      { threshold: 0.1 }
-    );
-
-    if (containerRef.current) {
-      observer.observe(containerRef.current);
-    }
+    let rafId: number | null = null;
 
     const animate = () => {
       const startTime = performance.now();
-      const startVal = 0;
+      const startVal = lastAnimatedValueRef.current;
       const endVal = value;
+
+      if (startVal === endVal) {
+        setCurrentValue(endVal);
+        return;
+      }
 
       const easeExpo = (t: number): number => {
         return t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
@@ -59,17 +49,34 @@ export default function AnimatedCounter({
         setCurrentValue(val);
 
         if (progress < 1) {
-          requestAnimationFrame(step);
+          rafId = requestAnimationFrame(step);
         } else {
+          lastAnimatedValueRef.current = endVal;
           setCurrentValue(endVal);
         }
       };
 
-      requestAnimationFrame(step);
+      rafId = requestAnimationFrame(step);
     };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            animate();
+          }
+        });
+      },
+      { threshold: 0.1 }
+    );
+
+    if (containerRef.current) {
+      observer.observe(containerRef.current);
+    }
 
     return () => {
       observer.disconnect();
+      if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, [value, durationMs]);
 

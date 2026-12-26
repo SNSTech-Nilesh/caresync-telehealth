@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -29,13 +29,27 @@ import {
   Activity,
   Layers,
   Check,
+  LogIn,
 } from 'lucide-react';
 import RotatingHeroHeadline from '@/components/rotating-headline';
 import WhatsAppPromptHero from '@/components/whatsapp-prompt-hero';
 import AnimatedCounter from '@/components/animated-counter';
 import WaterZoomBackground from '@/components/water-zoom-background';
-import { generateGoogleCalendarUrl } from '@/lib/services/gmeet-service';
-import { useAuth } from '@/lib/hooks/use-auth';
+import { generateGoogleCalendarUrl } from '@/lib/services/calendar-url';
+import { useAuth, openAuthModal } from '@/lib/hooks/use-auth';
+
+const BOOKING_DRAFT_KEY = 'caresync_booking_draft';
+
+interface BookingDraft {
+  appointmentType: 'ONLINE' | 'OFFLINE';
+  selectedDate: string;
+  selectedSlotIso: string | null;
+  selectedSlotTime: string | null;
+  patientName: string;
+  patientPhone: string;
+  symptoms: string;
+  autoSubmitAfterAuth?: boolean;
+}
 
 interface TimeSlot {
   time: string;
@@ -52,12 +66,27 @@ interface DateOption {
 
 interface AppointmentItem {
   id: string;
+  bookingCode?: string | null;
+  bookedForName?: string | null;
+  relation?: string | null;
+  gender?: string | null;
+  dateOfBirth?: string | null;
   appointmentType: 'ONLINE' | 'OFFLINE';
   scheduledAt: string;
   durationMinutes: number;
   status: string;
+  tokenNumber?: number | null;
+  patientsAhead?: number;
   meetLink: string | null;
   chiefComplaint: string | null;
+  doctorNotes?: string | null;
+  bloodPressure?: string | null;
+  heartRate?: string | null;
+  oxygenSaturation?: string | null;
+  bodyTemperature?: string | null;
+  respiratoryRate?: string | null;
+  height?: string | null;
+  weight?: string | null;
   patient: {
     id: string;
     name: string;
@@ -85,6 +114,21 @@ export default function PatientHomePage() {
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
 
+  // Patient inputs - default to logged-in user or empty
+  const [bookingFor, setBookingFor] = useState<'SELF' | 'FAMILY'>('SELF');
+  const [familyMemberName, setFamilyMemberName] = useState('');
+  const [familyRelation, setFamilyRelation] = useState('Spouse');
+  const [patientGender, setPatientGender] = useState('');
+  const [patientDob, setPatientDob] = useState('');
+  const [patientName, setPatientName] = useState(user?.name || '');
+  const [patientPhone, setPatientPhone] = useState(user?.phoneNumber || '');
+  const [symptoms, setSymptoms] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmedBooking, setConfirmedBooking] = useState<any | null>(null);
+  const [bookingError, setBookingError] = useState<string | null>(null);
+
+  const targetSlotIsoRef = useRef<string | null>(null);
+
   // Load Doctor Profile from DB
   useEffect(() => {
     async function loadDoctor() {
@@ -101,23 +145,75 @@ export default function PatientHomePage() {
     loadDoctor();
   }, []);
 
-  // Patient inputs - default to logged-in user or clean default
-  const [patientName, setPatientName] = useState(user?.name || 'Nilesh Gaur');
-  const [patientPhone, setPatientPhone] = useState(user?.phoneNumber || '+919876500001');
-  const [symptoms, setSymptoms] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [confirmedBooking, setConfirmedBooking] = useState<any | null>(null);
-  const [bookingError, setBookingError] = useState<string | null>(null);
-
+  // 1. Restore draft selections from sessionStorage on mount
   useEffect(() => {
-    if (user?.name) setPatientName(user.name);
-    if (user?.phoneNumber) setPatientPhone(user.phoneNumber);
-  }, [user]);
+    try {
+      const saved = sessionStorage.getItem(BOOKING_DRAFT_KEY);
+      if (saved) {
+        const parsed: BookingDraft = JSON.parse(saved);
+        if (parsed.appointmentType) setAppointmentType(parsed.appointmentType);
+        if (parsed.selectedDate) setSelectedDate(parsed.selectedDate);
+        if (parsed.selectedSlotIso) targetSlotIsoRef.current = parsed.selectedSlotIso;
+        if (parsed.symptoms) setSymptoms(parsed.symptoms);
+        if (parsed.patientName && !user?.name) setPatientName(parsed.patientName);
+        if (parsed.patientPhone && !user?.phoneNumber) setPatientPhone(parsed.patientPhone);
+      }
+    } catch (_) {}
+  }, []);
 
-  // Previously Booked Slots (Patient Appointments)
+  // Helper to persist draft state so everything selected is remembered
+  const persistDraft = useCallback(
+    (overrides: Partial<BookingDraft> = {}) => {
+      try {
+        const currentRaw = sessionStorage.getItem(BOOKING_DRAFT_KEY);
+        const existing: Partial<BookingDraft> = currentRaw ? JSON.parse(currentRaw) : {};
+        const updated: BookingDraft = {
+          appointmentType: overrides.appointmentType ?? existing.appointmentType ?? appointmentType,
+          selectedDate: overrides.selectedDate ?? existing.selectedDate ?? selectedDate,
+          selectedSlotIso:
+            overrides.selectedSlotIso !== undefined
+              ? overrides.selectedSlotIso
+              : (selectedSlot?.isoString ?? existing.selectedSlotIso ?? null),
+          selectedSlotTime:
+            overrides.selectedSlotTime !== undefined
+              ? overrides.selectedSlotTime
+              : (selectedSlot?.time ?? existing.selectedSlotTime ?? null),
+          patientName: overrides.patientName ?? existing.patientName ?? patientName,
+          patientPhone: overrides.patientPhone ?? existing.patientPhone ?? patientPhone,
+          symptoms: overrides.symptoms ?? existing.symptoms ?? symptoms,
+          autoSubmitAfterAuth: overrides.autoSubmitAfterAuth ?? existing.autoSubmitAfterAuth ?? false,
+        };
+        sessionStorage.setItem(BOOKING_DRAFT_KEY, JSON.stringify(updated));
+      } catch (_) {}
+    },
+    [appointmentType, selectedDate, selectedSlot, patientName, patientPhone, symptoms]
+  );
+
+  // Previously Booked Slots (Logged-in Patient Appointments strictly)
   const [bookedAppointments, setBookedAppointments] = useState<AppointmentItem[]>([]);
   const [loadingAppointments, setLoadingAppointments] = useState(true);
-  const [bookingFilter, setBookingFilter] = useState<'ALL' | 'MY'>('ALL');
+  const [onlineModeEnabled, setOnlineModeEnabled] = useState(true);
+  const [offlineModeEnabled, setOfflineModeEnabled] = useState(true);
+
+  // Sync doctor's live Online / In-Clinic availability
+  useEffect(() => {
+    fetch('/api/doctor/profile')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.profile) {
+          const onlineOn = Boolean(data.profile.isOnlineEnabled);
+          const offlineOn = Boolean(data.profile.isOfflineEnabled);
+          setOnlineModeEnabled(onlineOn);
+          setOfflineModeEnabled(offlineOn);
+          if (!onlineOn && offlineOn) {
+            setAppointmentType('OFFLINE');
+          } else if (onlineOn && !offlineOn) {
+            setAppointmentType('ONLINE');
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Initialize date options on mount
   useEffect(() => {
@@ -125,7 +221,7 @@ export default function PatientHomePage() {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowStr = tomorrow.toISOString().split('T')[0];
-    setSelectedDate(tomorrowStr);
+    setSelectedDate((prev) => prev || tomorrowStr);
 
     for (let i = 0; i < 6; i++) {
       const d = new Date();
@@ -146,7 +242,6 @@ export default function PatientHomePage() {
 
     async function fetchSlots() {
       setLoadingSlots(true);
-      setSelectedSlot(null);
       setBookingError(null);
       try {
         const res = await fetch(
@@ -155,8 +250,25 @@ export default function PatientHomePage() {
         const data = await res.json();
         if (data.slots) {
           setSlots(data.slots);
-          const firstAvailable = data.slots.find((s: TimeSlot) => s.available);
-          if (firstAvailable) setSelectedSlot(firstAvailable);
+
+          // Restore exact slot if remembered
+          const targetIso = targetSlotIsoRef.current;
+          const matchingTarget = targetIso
+            ? data.slots.find((s: TimeSlot) => s.isoString === targetIso && s.available)
+            : null;
+
+          if (matchingTarget) {
+            setSelectedSlot(matchingTarget);
+            targetSlotIsoRef.current = null;
+          } else if (
+            selectedSlot &&
+            data.slots.some((s: TimeSlot) => s.isoString === selectedSlot.isoString && s.available)
+          ) {
+            // Keep current valid selection
+          } else {
+            const firstAvailable = data.slots.find((s: TimeSlot) => s.available);
+            setSelectedSlot(firstAvailable || null);
+          }
         }
       } catch (err) {
         console.error('Error fetching slots:', err);
@@ -168,34 +280,43 @@ export default function PatientHomePage() {
     fetchSlots();
   }, [selectedDate, appointmentType]);
 
-  // Fetch Previously Booked Slots
-  const fetchBookedAppointments = async () => {
+  // Fetch logged-in Patient's Appointments strictly
+  const fetchBookedAppointments = useCallback(async (phoneOverride?: string) => {
+    const targetPhone = phoneOverride || user?.phoneNumber;
+    if (!targetPhone) {
+      setBookedAppointments([]);
+      setLoadingAppointments(false);
+      return;
+    }
+
     setLoadingAppointments(true);
     try {
-      const res = await fetch('/api/appointments');
+      const res = await fetch(`/api/appointments?patientPhone=${encodeURIComponent(targetPhone)}`);
       const data = await res.json();
       if (data.appointments) {
         setBookedAppointments(data.appointments);
+      } else {
+        setBookedAppointments([]);
       }
     } catch (err) {
-      console.error('Error fetching appointments:', err);
+      console.error('Error fetching patient appointments:', err);
     } finally {
       setLoadingAppointments(false);
     }
-  };
+  }, [user?.phoneNumber]);
 
   const handleCancelAppointment = async (id: string) => {
     if (!confirm('Are you sure you want to cancel this appointment?')) return;
     try {
-      const res = await fetch('/api/appointments', {
-        method: 'DELETE',
+      const res = await fetch(`/api/appointments/${id}`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
+        body: JSON.stringify({ status: 'CANCELLED' }),
       });
       if (res.ok) {
         fetchBookedAppointments();
       } else {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         alert(data.error || 'Failed to cancel appointment');
       }
     } catch (err) {
@@ -205,8 +326,116 @@ export default function PatientHomePage() {
   };
 
   useEffect(() => {
-    fetchBookedAppointments();
-  }, []);
+    if (user?.phoneNumber) {
+      fetchBookedAppointments(user.phoneNumber);
+    } else {
+      setBookedAppointments([]);
+      setLoadingAppointments(false);
+    }
+  }, [user?.phoneNumber, fetchBookedAppointments]);
+
+  // Execution engine for confirmed booking
+  const executeBooking = async ({
+    slot,
+    type,
+    name,
+    phone,
+    complaint,
+  }: {
+    slot: TimeSlot;
+    type: 'ONLINE' | 'OFFLINE';
+    name: string;
+    phone: string;
+    complaint: string;
+  }) => {
+    setSubmitting(true);
+    setBookingError(null);
+
+    try {
+      const cleanName = name.trim() || 'Patient';
+      const cleanPhone = phone.trim();
+
+      const res = await fetch('/api/appointments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patientPhone: cleanPhone,
+          patientName: user?.name || cleanName,
+          bookedForName: bookingFor === 'FAMILY' ? (familyMemberName.trim() || cleanName) : cleanName,
+          relation: bookingFor === 'FAMILY' ? familyRelation : 'Self',
+          gender: patientGender || undefined,
+          dateOfBirth: patientDob || undefined,
+          doctorId: doctorProfile?.id,
+          scheduledAt: slot.isoString,
+          appointmentType: type,
+          chiefComplaint: complaint || 'General consultation',
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to complete booking');
+
+      setConfirmedBooking(data.appointment);
+      try {
+        sessionStorage.removeItem(BOOKING_DRAFT_KEY);
+      } catch (_) {}
+      fetchBookedAppointments();
+
+      setTimeout(() => {
+        const el = document.getElementById('book-slots');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    } catch (err: any) {
+      console.error('Booking failed:', err);
+      setBookingError(err.message || 'Booking failed');
+      const el = document.getElementById('book-slots');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  // Synchronize authenticated user & complete pending booking flow seamlessly
+  useEffect(() => {
+    if (!user) return;
+
+    if (user.name) setPatientName(user.name);
+    if (user.phoneNumber) setPatientPhone(user.phoneNumber);
+
+    try {
+      const raw = sessionStorage.getItem(BOOKING_DRAFT_KEY);
+      if (!raw) return;
+      const draft: BookingDraft = JSON.parse(raw);
+
+      if (draft.appointmentType) setAppointmentType(draft.appointmentType);
+      if (draft.selectedDate && draft.selectedDate !== selectedDate) {
+        setSelectedDate(draft.selectedDate);
+      }
+      if (draft.symptoms) setSymptoms(draft.symptoms);
+
+      // User clicked Book earlier while unauthenticated: auto-submit now!
+      if (draft.autoSubmitAfterAuth && draft.selectedSlotIso) {
+        draft.autoSubmitAfterAuth = false;
+        sessionStorage.setItem(BOOKING_DRAFT_KEY, JSON.stringify(draft));
+
+        const slotToBook: TimeSlot = {
+          time: draft.selectedSlotTime || 'Selected Slot',
+          isoString: draft.selectedSlotIso,
+          available: true,
+        };
+
+        executeBooking({
+          slot: slotToBook,
+          type: draft.appointmentType || appointmentType,
+          name: user.name || draft.patientName || patientName,
+          phone: user.phoneNumber || draft.patientPhone || patientPhone,
+          complaint: draft.symptoms || symptoms || 'General medical checkup',
+        });
+      }
+    } catch (e) {
+      console.error('Error handling post-auth booking:', e);
+    }
+  }, [user]);
 
   // Handle Visual Slot Booking Submission
   const handleBookingSubmit = async (e: React.FormEvent) => {
@@ -215,44 +444,43 @@ export default function PatientHomePage() {
       setBookingError('Please select a time slot.');
       return;
     }
-    if (!patientName.trim()) {
-      setBookingError('Please enter your full name.');
+
+    // Always remember every selection made
+    const currentDraft: BookingDraft = {
+      appointmentType,
+      selectedDate,
+      selectedSlotIso: selectedSlot.isoString,
+      selectedSlotTime: selectedSlot.time,
+      patientName: patientName.trim(),
+      patientPhone: patientPhone.trim(),
+      symptoms: symptoms.trim(),
+      autoSubmitAfterAuth: true,
+    };
+    try {
+      sessionStorage.setItem(BOOKING_DRAFT_KEY, JSON.stringify(currentDraft));
+    } catch (_) {}
+
+    // If login is not done, ask them to login or sign up with the auth modal!
+    if (!user) {
+      openAuthModal('LOGIN', 'PATIENT', {
+        reason: 'booking',
+        prefillName: patientName.trim(),
+        prefillPhone: patientPhone.trim(),
+      });
       return;
     }
 
-    setSubmitting(true);
-    setBookingError(null);
-
-    try {
-      const res = await fetch('/api/appointments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          patientPhone,
-          patientName,
-          doctorId: doctorProfile?.id,
-          scheduledAt: selectedSlot.isoString,
-          appointmentType,
-          chiefComplaint: symptoms || 'General medical checkup',
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to complete booking');
-
-      setConfirmedBooking(data.appointment);
-      fetchBookedAppointments();
-    } catch (err: any) {
-      setBookingError(err.message || 'Booking failed');
-    } finally {
-      setSubmitting(false);
-    }
+    // If logged in: execute booking
+    await executeBooking({
+      slot: selectedSlot,
+      type: appointmentType,
+      name: patientName.trim() || user.name,
+      phone: patientPhone.trim() || user.phoneNumber,
+      complaint: symptoms.trim() || 'General medical checkup',
+    });
   };
 
-  const myAppointments = bookedAppointments.filter(
-    (a) => a.patient?.phoneNumber === patientPhone
-  );
-  const displayedAppointments = bookingFilter === 'MY' ? myAppointments : bookedAppointments;
+  const displayedAppointments = bookedAppointments;
 
   // Strict role separation: If doctor is signed in, they never view the patient portal
   if (user?.role === 'DOCTOR') {
@@ -529,6 +757,12 @@ export default function PatientHomePage() {
             </p>
 
             <div className="mt-6 p-6 rounded-2xl bg-white/80 border border-white/90 backdrop-blur-md text-left space-y-3.5 text-xs shadow-2xs">
+              <div className="flex justify-between items-center pb-2.5 border-b border-slate-200/80">
+                <span className="text-slate-500">Booking ID:</span>
+                <span className="font-mono font-extrabold text-sm tracking-wider px-2.5 py-0.5 rounded-md bg-[#0f172a] text-white">
+                  {confirmedBooking.bookingCode || confirmedBooking.id?.slice(0, 7).toUpperCase()}
+                </span>
+              </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Visit Mode:</span>
                 <span className="font-bold text-[#0f172a]">{confirmedBooking.appointmentType}</span>
@@ -548,7 +782,12 @@ export default function PatientHomePage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Patient:</span>
-                <span className="font-bold text-[#0f172a]">{confirmedBooking.patient?.name}</span>
+                <span className="font-bold text-[#0f172a]">
+                  {confirmedBooking.bookedForName || confirmedBooking.patient?.name}
+                  {confirmedBooking.relation && confirmedBooking.relation !== 'Self'
+                    ? ` (${confirmedBooking.relation})`
+                    : ''}
+                </span>
               </div>
 
               {confirmedBooking.meetLink && (
@@ -608,22 +847,38 @@ export default function PatientHomePage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <button
                   type="button"
-                  onClick={() => setAppointmentType('ONLINE')}
-                  className={`p-4 rounded-2xl border text-left transition-colors flex items-start gap-4 cursor-pointer backdrop-blur-md ${
-                    appointmentType === 'ONLINE'
-                      ? 'border-[#0f172a] bg-white/90 ring-2 ring-[#0f172a] shadow-sm'
-                      : 'border-white/80 bg-white/60 hover:bg-white/80'
+                  disabled={!onlineModeEnabled}
+                  onClick={() => {
+                    if (!onlineModeEnabled) return;
+                    setAppointmentType('ONLINE');
+                    persistDraft({ appointmentType: 'ONLINE' });
+                  }}
+                  className={`p-4 rounded-2xl border text-left transition-colors flex items-start gap-4 backdrop-blur-md ${
+                    !onlineModeEnabled
+                      ? 'border-slate-200 bg-slate-100/70 opacity-60 cursor-not-allowed'
+                      : appointmentType === 'ONLINE'
+                      ? 'border-[#0f172a] bg-white/90 ring-2 ring-[#0f172a] shadow-sm cursor-pointer'
+                      : 'border-white/80 bg-white/60 hover:bg-white/80 cursor-pointer'
                   }`}
                 >
                   <div className="w-10 h-10 rounded-xl bg-[#0f172a] text-white flex items-center justify-center shrink-0 shadow-2xs">
                     <Video className="w-4 h-4 text-emerald-400" aria-hidden="true" />
                   </div>
                   <div>
-                    <span className="font-bold text-sm text-[#0f172a] block">
-                      Online Video Consultation
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-[#0f172a] block">
+                        Online Video Consultation
+                      </span>
+                      {!onlineModeEnabled && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700">
+                          Paused
+                        </span>
+                      )}
+                    </div>
                     <span className="text-xs text-slate-600 mt-0.5 block">
-                      Google Meet link generated automatically. Join from phone or PC.
+                      {onlineModeEnabled
+                        ? 'Google Meet link generated automatically. Join from phone or PC.'
+                        : 'Currently paused by the doctor.'}
                     </span>
                     <span className="inline-block mt-2 text-[11px] font-bold text-[#0f172a] bg-white/80 border border-white/90 px-2 py-0.5 rounded shadow-2xs">
                       ₹500 • 20 mins
@@ -633,22 +888,38 @@ export default function PatientHomePage() {
 
                 <button
                   type="button"
-                  onClick={() => setAppointmentType('OFFLINE')}
-                  className={`p-4 rounded-2xl border text-left transition-colors flex items-start gap-4 cursor-pointer backdrop-blur-md ${
-                    appointmentType === 'OFFLINE'
-                      ? 'border-[#0f172a] bg-white/90 ring-2 ring-[#0f172a] shadow-sm'
-                      : 'border-white/80 bg-white/60 hover:bg-white/80'
+                  disabled={!offlineModeEnabled}
+                  onClick={() => {
+                    if (!offlineModeEnabled) return;
+                    setAppointmentType('OFFLINE');
+                    persistDraft({ appointmentType: 'OFFLINE' });
+                  }}
+                  className={`p-4 rounded-2xl border text-left transition-colors flex items-start gap-4 backdrop-blur-md ${
+                    !offlineModeEnabled
+                      ? 'border-slate-200 bg-slate-100/70 opacity-60 cursor-not-allowed'
+                      : appointmentType === 'OFFLINE'
+                      ? 'border-[#0f172a] bg-white/90 ring-2 ring-[#0f172a] shadow-sm cursor-pointer'
+                      : 'border-white/80 bg-white/60 hover:bg-white/80 cursor-pointer'
                   }`}
                 >
                   <div className="w-10 h-10 rounded-xl bg-slate-800 text-white flex items-center justify-center shrink-0 shadow-2xs">
                     <Building2 className="w-4 h-4" aria-hidden="true" />
                   </div>
                   <div>
-                    <span className="font-bold text-sm text-[#0f172a] block">
-                      In-Clinic Physical Visit
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-[#0f172a] block">
+                        In-Clinic Physical Visit
+                      </span>
+                      {!offlineModeEnabled && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-700">
+                          Paused
+                        </span>
+                      )}
+                    </div>
                     <span className="text-xs text-slate-600 mt-0.5 block">
-                      Suite 204, CareSync Medical Hub, 100ft Road, Indiranagar, Bengaluru.
+                      {offlineModeEnabled
+                        ? 'Suite 204, CareSync Medical Hub, 100ft Road, Indiranagar, Bengaluru.'
+                        : 'Currently paused by the doctor.'}
                     </span>
                     <span className="inline-block mt-2 text-[11px] font-bold text-[#0f172a] bg-white/80 border border-white/90 px-2 py-0.5 rounded shadow-2xs">
                       ₹500 • 20 mins
@@ -670,7 +941,13 @@ export default function PatientHomePage() {
                     <button
                       key={opt.dateStr}
                       type="button"
-                      onClick={() => setSelectedDate(opt.dateStr)}
+                      onClick={() => {
+                        setSelectedDate(opt.dateStr);
+                        if (selectedSlot) {
+                          targetSlotIsoRef.current = selectedSlot.isoString;
+                        }
+                        persistDraft({ selectedDate: opt.dateStr });
+                      }}
                       className={`p-3.5 rounded-xl border text-center transition-colors cursor-pointer backdrop-blur-md ${
                         isSelected
                           ? 'border-[#0f172a] bg-[#0f172a] text-white shadow-sm'
@@ -729,7 +1006,13 @@ export default function PatientHomePage() {
                               key={slot.isoString}
                               type="button"
                               disabled={!slot.available}
-                              onClick={() => setSelectedSlot(slot)}
+                              onClick={() => {
+                                setSelectedSlot(slot);
+                                persistDraft({
+                                  selectedSlotIso: slot.isoString,
+                                  selectedSlotTime: slot.time,
+                                });
+                              }}
                               className={`py-2 px-1 text-xs font-bold rounded-lg border transition-all duration-150 text-center tabular-nums cursor-pointer button-bounce ${
                                 isSelected
                                   ? 'bg-[#0f172a] border-[#0f172a] text-white shadow-sm scale-[1.02]'
@@ -763,7 +1046,13 @@ export default function PatientHomePage() {
                               key={slot.isoString}
                               type="button"
                               disabled={!slot.available}
-                              onClick={() => setSelectedSlot(slot)}
+                              onClick={() => {
+                                setSelectedSlot(slot);
+                                persistDraft({
+                                  selectedSlotIso: slot.isoString,
+                                  selectedSlotTime: slot.time,
+                                });
+                              }}
                               className={`py-2 px-1 text-xs font-bold rounded-lg border transition-all duration-150 text-center tabular-nums cursor-pointer button-bounce ${
                                 isSelected
                                   ? 'bg-[#0f172a] border-[#0f172a] text-white shadow-sm scale-[1.02]'
@@ -786,10 +1075,73 @@ export default function PatientHomePage() {
             </div>
 
             {/* Step 4: Patient Info Form */}
-            <div className="pt-4 border-t border-white/80">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                4. Patient Information
-              </label>
+            <div className="pt-4 border-t border-white/80 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                  4. Patient Information
+                </label>
+
+                <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 w-fit">
+                  <button
+                    type="button"
+                    onClick={() => setBookingFor('SELF')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      bookingFor === 'SELF'
+                        ? 'bg-[#0f172a] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-[#0f172a]'
+                    }`}
+                  >
+                    Myself
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBookingFor('FAMILY')}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                      bookingFor === 'FAMILY'
+                        ? 'bg-[#0f172a] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-[#0f172a]'
+                    }`}
+                  >
+                    Family Member
+                  </button>
+                </div>
+              </div>
+
+              {bookingFor === 'FAMILY' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl bg-blue-50/60 border border-blue-200/70">
+                  <div>
+                    <label htmlFor="family-member-name" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Family Member Full Name *
+                    </label>
+                    <input
+                      id="family-member-name"
+                      type="text"
+                      required
+                      value={familyMemberName}
+                      onChange={(e) => setFamilyMemberName(e.target.value)}
+                      placeholder="e.g. Aarav Gaur (Age 9)"
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 text-[#0f172a]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="family-relation" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Relation
+                    </label>
+                    <select
+                      id="family-relation"
+                      value={familyRelation}
+                      onChange={(e) => setFamilyRelation(e.target.value)}
+                      className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 text-[#0f172a]"
+                    >
+                      <option value="Spouse">Spouse</option>
+                      <option value="Child">Child</option>
+                      <option value="Parent">Parent</option>
+                      <option value="Sibling">Sibling</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -799,9 +1151,11 @@ export default function PatientHomePage() {
                   <input
                     id="patient-name-input"
                     type="text"
-                    required
                     value={patientName}
-                    onChange={(e) => setPatientName(e.target.value)}
+                    onChange={(e) => {
+                      setPatientName(e.target.value);
+                      persistDraft({ patientName: e.target.value });
+                    }}
                     placeholder="e.g. Nilesh Gaur"
                     className="w-full bg-white/80 border border-slate-200/90 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white text-[#0f172a] backdrop-blur-sm shadow-2xs"
                   />
@@ -814,12 +1168,46 @@ export default function PatientHomePage() {
                   <input
                     id="patient-phone-input"
                     type="tel"
-                    required
                     value={patientPhone}
-                    onChange={(e) => setPatientPhone(e.target.value)}
+                    onChange={(e) => {
+                      setPatientPhone(e.target.value);
+                      persistDraft({ patientPhone: e.target.value });
+                    }}
                     placeholder="+919876500001"
                     className="w-full bg-white/80 border border-slate-200/90 rounded-xl px-3.5 py-2.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white text-[#0f172a] backdrop-blur-sm shadow-2xs"
                   />
+                </div>
+
+                <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="patient-gender-input" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Gender (Optional)
+                    </label>
+                    <select
+                      id="patient-gender-input"
+                      value={patientGender}
+                      onChange={(e) => setPatientGender(e.target.value)}
+                      className="w-full bg-white/80 border border-slate-200/90 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white text-[#0f172a] backdrop-blur-sm shadow-2xs"
+                    >
+                      <option value="">Select gender</option>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="patient-dob-input" className="block text-xs font-semibold text-slate-700 mb-1">
+                      Date of Birth (Optional)
+                    </label>
+                    <input
+                      id="patient-dob-input"
+                      type="date"
+                      value={patientDob}
+                      onChange={(e) => setPatientDob(e.target.value)}
+                      className="w-full bg-white/80 border border-slate-200/90 rounded-xl px-3.5 py-2.5 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white text-[#0f172a] backdrop-blur-sm shadow-2xs"
+                    />
+                  </div>
                 </div>
 
                 <div className="sm:col-span-2">
@@ -830,7 +1218,10 @@ export default function PatientHomePage() {
                     id="patient-symptoms-input"
                     rows={2}
                     value={symptoms}
-                    onChange={(e) => setSymptoms(e.target.value)}
+                    onChange={(e) => {
+                      setSymptoms(e.target.value);
+                      persistDraft({ symptoms: e.target.value });
+                    }}
                     placeholder="Briefly describe what you are experiencing (e.g. blood pressure check, routine review, seasonal allergies)…"
                     className="w-full bg-white/80 border border-slate-200/90 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white text-[#0f172a] backdrop-blur-sm shadow-2xs"
                   />
@@ -879,46 +1270,62 @@ export default function PatientHomePage() {
               </p>
             </div>
 
-            {/* Filter Pills with Organic Glass styling */}
+            {/* Right Action: Appointment status badge and Refresh */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center bg-white/70 border border-white/90 rounded-xl p-1 backdrop-blur-md shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => setBookingFilter('ALL')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    bookingFilter === 'ALL'
-                      ? 'bg-[#0f172a] text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-[#0f172a]'
-                  }`}
-                >
-                  All ({bookedAppointments.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBookingFilter('MY')}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                    bookingFilter === 'MY'
-                      ? 'bg-[#0f172a] text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-[#0f172a]'
-                  }`}
-                >
-                  My Appointments ({myAppointments.length})
-                </button>
-              </div>
+              {user ? (
+                <>
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-2xs">
+                    <span>
+                      {bookedAppointments.length}{' '}
+                      {bookedAppointments.length === 1 ? 'Appointment' : 'Appointments'}
+                    </span>
+                  </div>
 
-              <button
-                type="button"
-                onClick={fetchBookedAppointments}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0f172a] bg-white/80 hover:bg-white border border-white/90 px-3 py-1.5 rounded-xl transition-colors cursor-pointer backdrop-blur-md shadow-2xs"
-                aria-label="Refresh booking list"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loadingAppointments ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>Refresh</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => fetchBookedAppointments()}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0f172a] bg-white/80 hover:bg-white border border-white/90 px-3 py-1.5 rounded-xl transition-colors cursor-pointer backdrop-blur-md shadow-2xs"
+                    aria-label="Refresh booking list"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${loadingAppointments ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>Refresh</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('LOGIN', 'PATIENT')}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 px-3.5 py-1.5 rounded-xl transition-colors cursor-pointer shadow-2xs"
+                >
+                  <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Sign In to View</span>
+                </button>
+              )}
             </div>
           </div>
 
-          {loadingAppointments ? (
+          {!user ? (
+            <div className="py-12 text-center text-slate-500 text-sm max-w-md mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-3 text-slate-500">
+                <User className="w-6 h-6" aria-hidden="true" />
+              </div>
+              <p className="font-bold text-[#0f172a] text-base">Sign in to view your appointments</p>
+              <p className="text-xs text-slate-600 mt-1 mb-4">
+                Your medical consultations and video links are securely protected under your account.
+              </p>
+              <button
+                type="button"
+                onClick={() => openAuthModal('LOGIN', 'PATIENT')}
+                className="inline-flex items-center gap-2 py-2 px-4 rounded-xl bg-[#0f172a] text-white text-xs font-bold hover:bg-[#1e293b] transition-colors cursor-pointer shadow-sm"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In / Create Account</span>
+              </button>
+            </div>
+          ) : loadingAppointments ? (
             <div className="py-12 text-center text-slate-500 text-sm">
               <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[#0f172a]" aria-hidden="true" />
               <span>Loading scheduled appointments…</span>
@@ -926,15 +1333,23 @@ export default function PatientHomePage() {
           ) : displayedAppointments.length === 0 ? (
             <div className="py-12 text-center text-slate-500 text-sm">
               <Calendar className="w-8 h-8 mx-auto mb-2 text-slate-400" aria-hidden="true" />
-              <p className="font-bold text-[#0f172a]">
-                {bookingFilter === 'MY' ? 'No appointments found for your phone number.' : 'No appointments scheduled yet.'}
-              </p>
+              <p className="font-bold text-[#0f172a]">No appointments scheduled yet.</p>
               <p className="text-xs text-slate-600 mt-1">Book an appointment using the slot picker above or Maya AI below.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {displayedAppointments.map((appt) => {
+            (() => {
+              const upcomingAppointments = displayedAppointments.filter(
+                (a) => a.status !== 'COMPLETED' && a.status !== 'CANCELLED'
+              );
+              const pastAppointments = displayedAppointments.filter(
+                (a) => a.status === 'COMPLETED' || a.status === 'CANCELLED'
+              );
+
+              const renderAppointmentCard = (appt: AppointmentItem) => {
                 const isOnline = appt.appointmentType === 'ONLINE';
+                const isCompleted = appt.status === 'COMPLETED';
+                const isCancelled = appt.status === 'CANCELLED';
+                const isActive = !isCompleted && !isCancelled;
                 const scheduledDate = new Date(appt.scheduledAt);
                 const endDate = new Date(scheduledDate.getTime() + (appt.durationMinutes || 20) * 60 * 1000);
 
@@ -953,7 +1368,11 @@ export default function PatientHomePage() {
                 return (
                   <div
                     key={appt.id}
-                    className="rounded-2xl border border-white/90 bg-white/85 backdrop-blur-md p-5 transition-all hover:border-blue-300 shadow-sm"
+                    className={`rounded-2xl border p-5 transition-all shadow-sm ${
+                      isActive
+                        ? 'border-white/90 bg-white/85 backdrop-blur-md hover:border-blue-300'
+                        : 'border-slate-200/80 bg-slate-50/80'
+                    }`}
                   >
                     <div className="flex items-center justify-between mb-3">
                       <span
@@ -967,10 +1386,19 @@ export default function PatientHomePage() {
                         <span>{isOnline ? 'ONLINE Video' : 'IN-CLINIC Visit'}</span>
                       </span>
 
-                      {appt.status === 'CANCELLED' ? (
+                      {isCancelled ? (
                         <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1">
                           <XCircle className="w-3 h-3 text-rose-600" aria-hidden="true" />
                           <span>Cancelled</span>
+                        </span>
+                      ) : isCompleted ? (
+                        <span className="text-xs font-semibold px-2.5 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 flex items-center gap-1">
+                          <CheckCircle2 className="w-3 h-3 text-blue-600" aria-hidden="true" />
+                          <span>Completed</span>
+                        </span>
+                      ) : appt.status === 'CHECKED_IN' && appt.tokenNumber ? (
+                        <span className="text-xs font-extrabold px-2.5 py-0.5 rounded-md bg-amber-500 text-white flex items-center gap-1 shadow-2xs">
+                          <span>Token #{appt.tokenNumber}</span>
                         </span>
                       ) : (
                         <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-[#0f172a] text-white flex items-center gap-1">
@@ -983,7 +1411,12 @@ export default function PatientHomePage() {
                     <h3 className="text-base font-bold text-[#0f172a]">
                       Dr. Priya Sharma, MD
                     </h3>
-                    <p className="text-xs text-slate-500">Cardiology & General Medicine • ₹500</p>
+                    <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                      <p className="text-xs text-slate-500">Cardiology & General Medicine • ₹500</p>
+                      <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-900 text-white tracking-wider">
+                        Booking ID: {appt.bookingCode || appt.id.slice(0, 7).toUpperCase()}
+                      </span>
+                    </div>
 
                     <div className="mt-3 space-y-1.5 text-xs text-slate-700">
                       <div className="flex items-center gap-2">
@@ -999,8 +1432,44 @@ export default function PatientHomePage() {
 
                       <div className="flex items-center gap-2">
                         <User className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                        <span>Patient: <strong className="text-[#0f172a]">{appt.patient?.name}</strong> (<span className="tabular-nums">{appt.patient?.phoneNumber}</span>)</span>
+                        <span>
+                          Patient:{' '}
+                          <strong className="text-[#0f172a]">
+                            {appt.bookedForName || appt.patient?.name}
+                          </strong>
+                          {appt.relation && appt.relation !== 'Self' && (
+                            <span className="ml-1 text-[11px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                              {appt.relation}
+                            </span>
+                          )}{' '}
+                          (<span className="tabular-nums">{appt.patient?.phoneNumber}</span>)
+                        </span>
                       </div>
+
+                      {(appt.gender || appt.dateOfBirth) && (
+                        <div className="flex items-center gap-2 text-xs text-slate-600 pl-5">
+                          {appt.gender && <span>Gender: <strong className="text-[#0f172a]">{appt.gender}</strong></span>}
+                          {appt.gender && appt.dateOfBirth && <span>•</span>}
+                          {appt.dateOfBirth && <span>DOB: <strong className="text-[#0f172a] tabular-nums">{appt.dateOfBirth}</strong></span>}
+                        </div>
+                      )}
+
+                      {!isOnline && appt.status === 'CHECKED_IN' && appt.tokenNumber && (
+                        <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold flex items-center justify-between">
+                          <span>Checked In • Token #{appt.tokenNumber}</span>
+                          <span className="font-bold">
+                            {appt.patientsAhead === 0
+                              ? "You're next!"
+                              : `${appt.patientsAhead} patient${appt.patientsAhead === 1 ? '' : 's'} ahead of you`}
+                          </span>
+                        </div>
+                      )}
+
+                      {!isOnline && appt.status === 'SCHEDULED' && (
+                        <p className="text-[11px] text-slate-500 pt-1">
+                          Show your Booking ID at clinic reception to check in & get your Token #.
+                        </p>
+                      )}
 
                       {appt.chiefComplaint && (
                         <div className="flex items-start gap-2 pt-1 text-slate-600">
@@ -1008,37 +1477,62 @@ export default function PatientHomePage() {
                           <span>Reason: {appt.chiefComplaint}</span>
                         </div>
                       )}
+
+                      {isCompleted && appt.doctorNotes && (
+                        <div className="mt-2 p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-950">
+                          <span className="font-bold block mb-1">Consultation &amp; Clinical Notes:</span>
+                          <span className="whitespace-pre-line leading-relaxed">{appt.doctorNotes}</span>
+                        </div>
+                      )}
+
+                      {(appt.bloodPressure ||
+                        appt.heartRate ||
+                        appt.oxygenSaturation ||
+                        appt.bodyTemperature ||
+                        appt.respiratoryRate ||
+                        appt.height ||
+                        appt.weight) && (
+                        <div className="pt-2 mt-2 border-t border-slate-200/70 flex flex-wrap gap-1.5 text-[11px]">
+                          {appt.bloodPressure && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">Blood Pressure: <strong>{appt.bloodPressure}</strong></span>}
+                          {appt.heartRate && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">Heart Rate: <strong>{appt.heartRate}</strong></span>}
+                          {appt.oxygenSaturation && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">Oxygen Saturation: <strong>{appt.oxygenSaturation}</strong></span>}
+                          {appt.bodyTemperature && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">Temperature: <strong>{appt.bodyTemperature}</strong></span>}
+                          {appt.respiratoryRate && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">Respiratory Rate: <strong>{appt.respiratoryRate}</strong></span>}
+                          {appt.height && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">Height: <strong>{appt.height}</strong></span>}
+                          {appt.weight && <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">Weight: <strong>{appt.weight}</strong></span>}
+                        </div>
+                      )}
                     </div>
 
-                    {/* Action Buttons: Google Meet + Add to Google Calendar */}
-                    <div className="mt-4 pt-4 border-t border-slate-200/80 flex flex-wrap items-center gap-2">
-                      {isOnline && appt.meetLink && (
-                        <a
-                          href={appt.meetLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors shadow-2xs"
-                        >
-                          <Video className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Join Google Meet</span>
-                          <ExternalLink className="w-3 h-3 opacity-80" aria-hidden="true" />
-                        </a>
-                      )}
+                    {/* Action Buttons: Only shown for active (SCHEDULED / CHECKED_IN) bookings */}
+                    {isActive && (
+                      <div className="mt-4 pt-4 border-t border-slate-200/80 flex flex-wrap items-center gap-2">
+                        {isOnline && appt.meetLink && (
+                          <a
+                            href={appt.meetLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors shadow-2xs"
+                          >
+                            <Video className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Join Google Meet</span>
+                            <ExternalLink className="w-3 h-3 opacity-80" aria-hidden="true" />
+                          </a>
+                        )}
 
-                      {!isOnline && (
-                        <a
-                          href="https://maps.google.com/?q=Suite+204+CareSync+Medical+Hub+100ft+Road+Indiranagar+Bengaluru"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#0f172a] hover:bg-[#1e293b] text-white font-semibold text-xs transition-colors shadow-2xs"
-                        >
-                          <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Clinic Directions</span>
-                          <ExternalLink className="w-3 h-3 opacity-80" aria-hidden="true" />
-                        </a>
-                      )}
+                        {!isOnline && (
+                          <a
+                            href="https://maps.google.com/?q=Suite+204+CareSync+Medical+Hub+100ft+Road+Indiranagar+Bengaluru"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#0f172a] hover:bg-[#1e293b] text-white font-semibold text-xs transition-colors shadow-2xs"
+                          >
+                            <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Clinic Directions</span>
+                            <ExternalLink className="w-3 h-3 opacity-80" aria-hidden="true" />
+                          </a>
+                        )}
 
-                      {appt.status !== 'CANCELLED' && (
                         <a
                           href={calendarUrl}
                           target="_blank"
@@ -1049,9 +1543,7 @@ export default function PatientHomePage() {
                           <CalendarPlus className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                           <span>Calendar</span>
                         </a>
-                      )}
 
-                      {appt.status !== 'CANCELLED' && (
                         <button
                           type="button"
                           onClick={() => handleCancelAppointment(appt.id)}
@@ -1061,12 +1553,39 @@ export default function PatientHomePage() {
                           <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Cancel</span>
                         </button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
                 );
-              })}
-            </div>
+              };
+
+              return (
+                <div className="space-y-8">
+                  {upcomingAppointments.length > 0 ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                      {upcomingAppointments.map(renderAppointmentCard)}
+                    </div>
+                  ) : (
+                    <div className="py-6 text-center text-slate-500 text-xs">
+                      No upcoming appointments scheduled.
+                    </div>
+                  )}
+
+                  {pastAppointments.length > 0 && (
+                    <div className="pt-6 border-t border-slate-200/80 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-extrabold text-[#0f172a] uppercase tracking-wider">
+                          Previous & Completed Bookings ({pastAppointments.length})
+                        </h3>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        {pastAppointments.map(renderAppointmentCard)}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
           )}
         </div>
       </section>
