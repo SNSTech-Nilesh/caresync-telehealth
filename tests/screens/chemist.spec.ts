@@ -214,7 +214,7 @@ test.describe('bills, stock and shop details', () => {
     await expect(row).toBeVisible();
     await page.route('**/api/chemist/sales/*', async (r) => {
       if (r.request().method() === 'DELETE') await new Promise((f) => setTimeout(f, 800));
-      return r.continue().catch(() => {});
+      return r.continue().catch(() => { });
     });
     answer(page, true);
     await row.getByRole('button', { name: 'Cancel' }).click();
@@ -246,9 +246,13 @@ test.describe('bills, stock and shop details', () => {
     await d.getByRole('button', { name: 'Close' }).first().click();
     await expect.poll(() => askNo.length).toBe(1);
 
-    // Saving A1 keeps B2's typed value
+    // Saving A1 keeps B2's typed value (wait for both the PATCH and the stock reload before mutating B2)
     const a1Save = d.locator('li').filter({ hasText: 'A1' }).getByRole('button', { name: 'Save' });
-    await a1Save.click();
+    await Promise.all([
+      page.waitForResponse((res) => res.url().includes('/api/chemist/stock') && res.request().method() === 'GET' && res.status() === 200),
+      a1Save.click(),
+    ]);
+    await expect.poll(async () => (await db.medicine.findFirstOrThrow({ where: { name: med }, include: { batches: true } })).batches.find((b) => b.batchNo === 'A1')!.quantity).toBe(18);
     await expect(a1Save).toBeDisabled();
     await expect(d.getByLabel('Quantity in batch B2')).toHaveValue('25');
 
