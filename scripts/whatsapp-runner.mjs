@@ -26,6 +26,10 @@ console.log('\n========================================================');
 console.log('   CareSync Telehealth - WhatsApp AI Receptionist (Maya)');
 console.log('   Supports Text + Real Voice Messages 🎙️');
 console.log('========================================================\n');
+if (!process.env.WHATSAPP_BRIDGE_KEY) {
+  console.log('Set WHATSAPP_BRIDGE_KEY in .env first. The website only accepts messages that carry it.');
+  process.exit(1);
+}
 console.log('⏳ Starting up WhatsApp engine (loading crypto & keys)...');
 
 const AUTH_DIR = path.resolve(process.cwd(), '.whatsapp_auth');
@@ -268,7 +272,7 @@ async function main() {
 
         const res = await fetch('http://localhost:3000/api/webhooks/whatsapp', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-bridge-key': process.env.WHATSAPP_BRIDGE_KEY || '' },
           body: JSON.stringify(payload),
         });
 

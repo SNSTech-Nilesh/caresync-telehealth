@@ -1,0 +1,7 @@
+-- The app reads these tables through its own server only; block the public Supabase API.
+ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "Appointment" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "DoctorProfile" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "DoctorSchedule" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "WhatsAppSession" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "OtpVerification" ENABLE ROW LEVEL SECURITY;

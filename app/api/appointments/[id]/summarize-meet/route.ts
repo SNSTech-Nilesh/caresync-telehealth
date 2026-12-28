@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { ApiError, requireDoctor } from '@/lib/auth/session';
 import { prisma } from '@/lib/db/prisma';
 import { summarizeMeetConversation } from '@/lib/ai/meet-summarizer';
 import { fetchGoogleMeetTranscript } from '@/lib/services/gmeet-service';
@@ -10,6 +11,7 @@ export async function POST(
 ) {
   try {
     const { id } = await params;
+    const { doctor } = await requireDoctor(req);
 
     const appointment = await prisma.appointment.findUnique({
       where: { id },
@@ -19,7 +21,7 @@ export async function POST(
       },
     });
 
-    if (!appointment) {
+    if (!appointment || appointment.doctorId !== doctor.id) {
       return NextResponse.json({ error: 'Appointment not found.' }, { status: 404 });
     }
 
@@ -106,6 +108,9 @@ export async function POST(
       whatsappNotified,
     });
   } catch (error: unknown) {
+    if (error instanceof ApiError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('[Summarize Meet POST Error]:', error);
     return NextResponse.json(
       { error: error instanceof Error && error.message ? error.message : 'Failed to summarize consultation conversation.' },

@@ -11,46 +11,54 @@ datasource db {
 }
 
 model User {
-  id           String         @id @default(uuid())
-  phoneNumber  String         @unique
-  name         String
-  role         String         @default("PATIENT") // "DOCTOR" | "PATIENT"
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id          String   @id @default(uuid())
+  phoneNumber String   @unique
+  name        String
+  role        String   @default("PATIENT") // "DOCTOR" | "PATIENT" | "RECEPTIONIST" | "CHEMIST"
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  doctorProfile DoctorProfile?
-  appointments  Appointment[]  @relation("PatientAppointments")
+  doctorProfile   DoctorProfile?
+  appointments    Appointment[]    @relation("PatientAppointments")
+  prescriptions   Prescription[]
+  bookingRequests BookingRequest[]
 }
 
 model DoctorProfile {
-  id                  String           @id @default(uuid())
-  user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  userId              String           @unique
-  username            String?          @unique
+  id                  String   @id @default(uuid())
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId              String   @unique
+  username            String?  @unique
   fullName            String
   specialization      String
+  qualifications      String? // Printed on the prescription, e.g. "MBBS, MD (Medicine)"
+  registrationNumber  String? // Medical council registration, printed on the prescription
+  clinicName          String?
+  clinicPhone         String?
   bio                 String?
-  consultationFee     Int              @default(500)
-  slotDurationMinutes Int              @default(20)
-  clinicAddress       String           @default("101, CareSync Health Plaza, Indiranagar, Bengaluru")
-  isOnlineEnabled     Boolean          @default(true)
-  isOfflineEnabled    Boolean          @default(true)
+  consultationFee     Int      @default(500)
+  slotDurationMinutes Int      @default(20)
+  clinicAddress       String   @default("101, CareSync Health Plaza, Indiranagar, Bengaluru")
+  isOnlineEnabled     Boolean  @default(true)
+  isOfflineEnabled    Boolean  @default(true)
   googleCalendarEmail String?
-  createdAt           DateTime         @default(now())
+  createdAt           DateTime @default(now())
 
-  schedules           DoctorSchedule[]
-  appointments        Appointment[]    @relation("DoctorAppointments")
+  schedules       DoctorSchedule[]
+  appointments    Appointment[]    @relation("DoctorAppointments")
+  prescriptions   Prescription[]
+  bookingRequests BookingRequest[]
 }
 
 model DoctorSchedule {
-  id            String        @id @default(uuid())
-  doctor        DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  doctorId      String
-  dayOfWeek     Int           // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
-  startTime     String        // e.g. "09:00"
-  endTime       String        // e.g. "17:00"
-  isOnline      Boolean       @default(true)
-  isOffline     Boolean       @default(true)
+  id        String        @id @default(uuid())
+  doctor    DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  doctorId  String
+  dayOfWeek Int // 0=Sun, 1=Mon, 2=Tue, 3=Wed, 4=Thu, 5=Fri, 6=Sat
+  startTime String // e.g. "09:00"
+  endTime   String // e.g. "17:00"
+  isOnline  Boolean       @default(true)
+  isOffline Boolean       @default(true)
 }
 
 model Appointment {
@@ -58,21 +66,21 @@ model Appointment {
   bookingCode      String?       @unique // e.g. "CS7K4M2" (7-character human-readable Booking ID)
   patient          User          @relation("PatientAppointments", fields: [patientId], references: [id])
   patientId        String
-  bookedForName    String?       // Actual patient name for this visit (allows booking for family members without overwriting User.name)
-  relation         String?       // e.g. "Self" | "Spouse" | "Child" | "Parent" | "Other"
-  gender           String?       // e.g. "Male" | "Female" | "Other"
-  dateOfBirth      String?       // e.g. "1995-08-15"
+  bookedForName    String? // Actual patient name for this visit (allows booking for family members without overwriting User.name)
+  relation         String? // e.g. "Self" | "Spouse" | "Child" | "Parent" | "Other"
+  gender           String? // e.g. "Male" | "Female" | "Other"
+  dateOfBirth      String? // e.g. "1995-08-15"
   doctor           DoctorProfile @relation("DoctorAppointments", fields: [doctorId], references: [id])
   doctorId         String
-  appointmentType  String        // "ONLINE" | "OFFLINE"
+  appointmentType  String // "ONLINE" | "OFFLINE"
   scheduledAt      DateTime
   durationMinutes  Int           @default(20)
-  status           String        @default("SCHEDULED") // "SCHEDULED" | "CHECKED_IN" | "COMPLETED" | "CANCELLED"
-  tokenNumber      Int?          // Sequential daily clinic token issued upon check-in (In-Clinic only)
-  checkedInAt      DateTime?     // Timestamp when patient arrived and checked in at clinic
-  meetLink         String?       // e.g. "https://meet.google.com/abc-defg-hij"
-  chiefComplaint   String?       // Patient's reason for visit
-  aiSymptomSummary String?       // AI-extracted summary
+  status           String        @default("SCHEDULED") // "SCHEDULED" | "CHECKED_IN" | "COMPLETED" | "CANCELLED" | "NO_SHOW"
+  tokenNumber      Int? // Sequential daily clinic token issued upon check-in (In-Clinic only)
+  checkedInAt      DateTime? // Timestamp when patient arrived and checked in at clinic
+  meetLink         String? // e.g. "https://meet.google.com/abc-defg-hij"
+  chiefComplaint   String? // Patient's reason for visit
+  aiSymptomSummary String? // AI-extracted summary
   doctorNotes      String?
   // Basic Patient Vitals (Optional, recorded by doctor/admin)
   bloodPressure    String?
@@ -82,9 +90,141 @@ model Appointment {
   respiratoryRate  String?
   height           String?
   weight           String?
+  // Consultation fee, recorded by reception when collected
+  feeAmount        Int?
+  paymentMethod    String? // "CASH" | "UPI" | "CARD" at the desk, "RAZORPAY" when paid online
+  paidAt           DateTime?
+  payments         Payment[]
+  prescription     Prescription?
   source           String        @default("WEB") // "WEB" | "WHATSAPP" | "DOCTOR_ADMIN"
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
+}
+
+model Prescription {
+  id                 String               @id @default(uuid())
+  number             Int                  @unique @default(autoincrement())
+  appointment        Appointment          @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  appointmentId      String               @unique
+  doctor             DoctorProfile        @relation(fields: [doctorId], references: [id])
+  doctorId           String
+  patient            User                 @relation(fields: [patientId], references: [id])
+  patientId          String
+  status             String               @default("DRAFT") // "DRAFT" | "ISSUED"
+  complaints         String?
+  diagnosis          String?
+  investigations     String?
+  advice             String?
+  followUpDate       String? // YYYY-MM-DD
+  issuedAt           DateTime?
+  revision           Int                  @default(0) // Counts re-issues after the first
+  printedAt          DateTime? // Full copy printed for the patient
+  medicinesPrintedAt DateTime? // Medicines-only copy printed for the chemist
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  items              PrescriptionItem[]
+  sales              Sale[]
+  closure            PrescriptionClosure?
+
+  @@index([doctorId, issuedAt])
+  @@index([patientId])
+}
+
+// Medicines live in their own table so the chemist side can be given these rows and nothing clinical.
+model PrescriptionItem {
+  id             String       @id @default(uuid())
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  prescriptionId String
+  position       Int
+  name           String // e.g. "Tab. Amlodipine 5 mg"
+  frequency      String // "1-0-1" (morning-noon-night) or free text such as "SOS"
+  timing         String? // e.g. "After food"
+  duration       String? // e.g. "5 days"
+  note           String?
+
+  @@index([prescriptionId])
+}
+
+// Set when the patient does not want the rest of the medicines. Only counts for the revision it was made on.
+model PrescriptionClosure {
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  prescriptionId String       @id
+  revision       Int
+  closedAt       DateTime     @default(now())
+}
+
+model Medicine {
+  id        String          @id @default(uuid())
+  name      String          @unique // As prescribed, e.g. "Tab. Amlodipine 5 mg"
+  form      String // "TABLET" | "CAPSULE" | "BOTTLE" | "TUBE" | "SACHET" | "INJECTION" | "OTHER"
+  lowAt     Int             @default(20) // Warn when stock falls to this many units
+  createdAt DateTime        @default(now())
+  batches   MedicineBatch[]
+}
+
+// Stock is counted in single units (one tablet, one bottle). Prices are MRP per pack, in paise.
+model MedicineBatch {
+  id           String     @id @default(uuid())
+  medicine     Medicine   @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+  medicineId   String
+  batchNo      String
+  expiry       String // YYYY-MM, usable until the end of that month
+  unitsPerPack Int
+  packPrice    Int
+  quantity     Int
+  createdAt    DateTime   @default(now())
+  saleItems    SaleItem[]
+
+  @@unique([medicineId, batchNo])
+}
+
+// A chemist bill. Names and prices are copied in, so later stock or prescription changes never alter it.
+model Sale {
+  id                 String        @id @default(uuid())
+  number             Int           @unique @default(autoincrement())
+  prescription       Prescription? @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+  prescriptionId     String?
+  prescriptionNumber Int
+  patientId          String
+  patientName        String
+  doctorName         String
+  soldBy             String
+  paymentMethod      String // "CASH" | "UPI" | "CARD"
+  total              Int // paise
+  cancelledAt        DateTime?
+  createdAt          DateTime      @default(now())
+  items              SaleItem[]
+
+  @@index([createdAt])
+  @@index([patientId])
+  @@index([prescriptionId])
+}
+
+model SaleItem {
+  id             String         @id @default(uuid())
+  sale           Sale           @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  saleId         String
+  prescribedName String // The prescription line this was given for; survives a re-issued prescription
+  name           String
+  batch          MedicineBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  batchId        String?
+  batchNo        String
+  expiry         String
+  quantity       Int
+  amount         Int // paise
+
+  @@index([saleId])
+  @@index([batchId])
+}
+
+// One row: what is printed at the top of the chemist's bill.
+model ChemistShop {
+  id            Int     @id @default(1)
+  name          String
+  address       String?
+  phone         String?
+  licenceNumber String?
+  gstin         String?
 }
 
 model OtpVerification {
@@ -98,9 +238,66 @@ model OtpVerification {
 }
 
 model WhatsAppSession {
-  id            String   @id @default(uuid())
-  fromNumber    String   @unique // WhatsApp ID (e.g. "919876543210")
-  step          String   @default("INIT") // "INIT" | "CHOOSING_TYPE" | "CHOOSING_SLOT" | "COLLECTING_SYMPTOMS" | "CONFIRMING"
-  tempData      String?  // JSON stringified draft data
-  lastActiveAt  DateTime @default(now())
+  id           String   @id @default(uuid())
+  fromNumber   String   @unique // WhatsApp ID (e.g. "919876543210")
+  step         String   @default("INIT") // "INIT" | "CHOOSING_TYPE" | "CHOOSING_SLOT" | "COLLECTING_SYMPTOMS" | "CONFIRMING"
+  tempData     String? // JSON stringified draft data
+  lastActiveAt DateTime @default(now())
+}
+
+// A booking that waits for online payment. While heldUntil is in the future the time is kept free for this person.
+// After that, an OPEN request is a lead for reception to call.
+model BookingRequest {
+  id              String        @id @default(uuid())
+  patient         User          @relation(fields: [patientId], references: [id])
+  patientId       String
+  doctor          DoctorProfile @relation(fields: [doctorId], references: [id])
+  doctorId        String
+  patientName     String
+  relation        String?
+  gender          String?
+  dateOfBirth     String?
+  appointmentType String // "ONLINE" | "OFFLINE"
+  scheduledAt     DateTime
+  chiefComplaint  String?
+  amount          Int // paise
+  source          String        @default("WEB") // "WEB" | "WHATSAPP"
+  heldUntil       DateTime
+  status          String        @default("OPEN") // "OPEN" | "BOOKED" | "REPLACED" (the person booked or asked again)
+  outcome         String        @default("NEW") // "NEW" | "CALL_LATER" | "NOT_INTERESTED"
+  note            String?
+  calledAt        DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  payments        Payment[]
+
+  @@index([doctorId, scheduledAt])
+  @@index([patientId])
+  @@index([status, createdAt])
+}
+
+// One Razorpay order or payment link. Money only counts once Razorpay itself says it was captured.
+model Payment {
+  id            String         @id @default(uuid())
+  request       BookingRequest @relation(fields: [requestId], references: [id])
+  requestId     String
+  appointment   Appointment?   @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  appointmentId String?
+  kind          String // "CHECKOUT" | "LINK"
+  gatewayId     String         @unique // order_... or plink_...
+  url           String?
+  amount        Int // paise
+  status        String         @default("CREATED") // "CREATED" | "CLOSED" | "PAID" | "REFUND_DUE" | "REFUNDING" | "REFUNDED" | "REFUND_FAILED"
+  paymentId     String?        @unique // pay_...
+  paidAt        DateTime?
+  refundId      String?
+  refundReason  String?
+  refundError   String?
+  refundedAt    DateTime?
+  checkedAt     DateTime? // Last time Razorpay was asked about it
+  createdAt     DateTime       @default(now())
+
+  @@index([requestId])
+  @@index([appointmentId])
+  @@index([status, createdAt])
 }

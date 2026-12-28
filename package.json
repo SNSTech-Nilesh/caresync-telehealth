@@ -4,14 +4,16 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
+    "postinstall": "prisma generate",
     "start": "next start",
     "lint": "eslint",
-    "whatsapp": "node scripts/whatsapp-runner.mjs"
+    "whatsapp": "node --env-file=.env scripts/whatsapp-runner.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",
     "@prisma/client": "^6.19.3",
+    "@react-pdf/renderer": "^4.9.2",
     "@vapi-ai/web": "^3.1.0",
     "@whiskeysockets/baileys": "^7.0.0-rc14",
     "clsx": "^2.1.1",
@@ -20,6 +22,7 @@
     "jose": "^6.3.1",
     "lucide-react": "^1.66.0",
     "next": "16.4.6",
+    "pdfjs-dist": "^5.7.284",
     "pino": "^10.4.0",
     "qrcode-terminal": "^0.12.0",
     "react": "19.3.0",

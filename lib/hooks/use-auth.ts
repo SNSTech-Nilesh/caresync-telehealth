@@ -7,7 +7,7 @@ export interface AuthUser {
   id: string;
   phoneNumber: string;
   name: string;
-  role: 'DOCTOR' | 'PATIENT';
+  role: 'DOCTOR' | 'PATIENT' | 'RECEPTIONIST' | 'CHEMIST';
   username?: string;
   doctorId?: string;
 }
@@ -37,17 +37,9 @@ export function setStoredUser(user: AuthUser | null) {
   } catch (_) {}
 }
 
-export function openAuthModal(
-  mode: 'LOGIN' | 'SIGNUP' = 'LOGIN',
-  role: 'PATIENT' | 'DOCTOR' = 'PATIENT',
-  extra?: { reason?: string; prefillName?: string; prefillPhone?: string }
-) {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(
-    new CustomEvent('caresync_open_auth', {
-      detail: { mode, role, ...extra },
-    })
-  );
+/** Opens the patient sign-in dialog on the public site. */
+export function openAuthDialog(detail: { mode?: 'LOGIN' | 'SIGNUP'; notice?: string } = {}) {
+  window.dispatchEvent(new CustomEvent('caresync_open_auth', { detail }));
 }
 
 export function useAuth() {
@@ -85,6 +77,7 @@ export function useAuth() {
   const logout = () => {
     setStoredUser(null);
     setUser(null);
+    void fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     void signOutFirebase();
   };
 
