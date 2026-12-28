@@ -2,7 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
-  distDir: ".next.nosync",
+  // Local macOS builds write outside iCloud-synced folders (.next.nosync). Vercel expects ".next".
+  distDir: process.env.VERCEL ? ".next" : ".next.nosync",
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
