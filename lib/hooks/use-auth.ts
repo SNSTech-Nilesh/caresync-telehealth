@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { signOutFirebase } from '@/lib/auth/phone-code';
 
 export interface AuthUser {
   id: string;
@@ -84,6 +85,7 @@ export function useAuth() {
   const logout = () => {
     setStoredUser(null);
     setUser(null);
+    void signOutFirebase();
   };
 
   return {

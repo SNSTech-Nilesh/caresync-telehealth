@@ -1,5 +1,6 @@
 'use client';
-import { errorMessage as toErrorMessage } from '@/lib/utils/errors';
+import { toIndianE164 } from '@/lib/auth/phone';
+import { sendPhoneCode, confirmPhoneCode, authErrorMessage } from '@/lib/auth/phone-code';
 
 import React, { useState, useEffect, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -95,81 +96,80 @@ function AuthContent({ defaultMode }: LoginPageProps) {
     }
   };
 
-  // SEND OTP
+  // SEND CODE: sign-in uses the entered number; sign-up checks the signup number first
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    const cleanPhone = phoneNumber.trim();
-    if (!cleanPhone || cleanPhone.length < 10) {
+    const e164 = toIndianE164(authMode === 'LOGIN' ? phoneNumber : signupPhone);
+    if (!e164) {
       setError('Please enter a valid 10-digit mobile number');
+      return;
+    }
+    if (authMode === 'SIGNUP' && !fullName.trim()) {
+      setError('Please enter your full name');
       return;
     }
 
     setLoading(true);
     try {
-      const formattedPhone = cleanPhone.startsWith('+91')
-        ? cleanPhone
-        : `+91${cleanPhone.replace(/\D/g, '').slice(-10)}`;
-
-      const res = await fetch('/api/auth/send-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phoneNumber: formattedPhone, role, mode: authMode }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        if (data.userNotFound) {
-          setAuthMode('SIGNUP');
-        } else if (data.userExists) {
-          setAuthMode('LOGIN');
-        }
-        throw new Error(data.error || 'Failed to send OTP code');
-      }
-
+      await sendPhoneCode(e164);
       setLoginStep('OTP');
-      // Reset OTP digits
       setOtp(['', '', '', '', '', '']);
       setTimeout(() => otpInputRefs.current[0]?.focus(), 150);
     } catch (err: unknown) {
-      setError(toErrorMessage(err));
+      setError(authErrorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
-  // VERIFY OTP (SIGN IN)
+  // VERIFY CODE, then sign in or create the account on the server using the Firebase token
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    const fullCode = otp.join('');
-    if (fullCode.length < 6) {
+    const code = otp.join('').trim();
+    if (code.length < 6) {
       setError('Please enter the full 6-digit verification code');
       return;
     }
 
     setLoading(true);
     try {
-      const formattedPhone = phoneNumber.startsWith('+91')
-        ? phoneNumber
-        : `+91${phoneNumber.replace(/\D/g, '').slice(-10)}`;
+      const idToken = await confirmPhoneCode(code);
+      const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` };
 
-      const res = await fetch('/api/auth/verify-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phoneNumber: formattedPhone,
-          otp: fullCode,
-          role,
-        }),
-      });
+      const res =
+        authMode === 'SIGNUP'
+          ? await fetch('/api/auth/signup', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({
+                name: fullName.trim(),
+                role,
+                username: role === 'DOCTOR' ? username : undefined,
+                specialization: role === 'DOCTOR' ? specialization : undefined,
+                clinicAddress: role === 'DOCTOR' ? clinicAddress : undefined,
+              }),
+            })
+          : await fetch('/api/auth/session', {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ role }),
+            });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Invalid verification code');
+      if (!res.ok) {
+        if (data.registrationRequired) {
+          // No account for this number yet: continue in sign-up with the number filled in
+          setSignupPhone(phoneNumber);
+          setAuthMode('SIGNUP');
+          setLoginStep('PHONE');
+        }
+        throw new Error(data.error || 'Sign in failed');
+      }
 
-      // Update global auth hook
       login(data.user);
 
       // Strict role navigation: Doctor to Command Center, Patient to Bookings
@@ -180,57 +180,7 @@ function AuthContent({ defaultMode }: LoginPageProps) {
         router.push('/');
       }
     } catch (err: unknown) {
-      setError(toErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // CREATE ACCOUNT (SIGN UP)
-  const handleSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (!fullName.trim()) {
-      setError('Please enter your full name');
-      return;
-    }
-
-    const cleanPhone = signupPhone.trim();
-    if (!cleanPhone || cleanPhone.length < 10) {
-      setError('Please enter a valid 10-digit mobile number');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const res = await fetch('/api/auth/signup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: fullName.trim(),
-          phoneNumber: cleanPhone,
-          role,
-          username: role === 'DOCTOR' ? username : undefined,
-          specialization: role === 'DOCTOR' ? specialization : undefined,
-          clinicAddress: role === 'DOCTOR' ? clinicAddress : undefined,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Registration failed');
-
-      // Update global auth hook
-      login(data.user);
-
-      if (role === 'DOCTOR') {
-        router.push('/doctor/dashboard');
-      } else {
-        // Crucial: Stay right on top at the hero section!
-        router.push('/');
-      }
-    } catch (err: unknown) {
-      setError(toErrorMessage(err));
+      setError(authErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -332,7 +282,7 @@ function AuthContent({ defaultMode }: LoginPageProps) {
           )}
 
           {/* SIGN IN FORM */}
-          {authMode === 'LOGIN' && (
+          {(authMode === 'LOGIN' || loginStep === 'OTP') && (
             <div>
               {loginStep === 'PHONE' ? (
                 <form onSubmit={handleSendOtp} autoComplete="off" className="space-y-5">
@@ -384,10 +334,10 @@ function AuthContent({ defaultMode }: LoginPageProps) {
                 <form onSubmit={handleVerifyOtp} className="space-y-6 animate-in fade-in duration-150">
                   <div className="flex items-center justify-between pb-1 text-xs">
                     <span className="text-[#64748b]">
-                      Code sent to <strong className="text-[#0a0a0c] tabular-nums">{phoneNumber}</strong>
-                    </span>
-                    <span className="text-[11px] font-mono font-semibold bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200">
-                      OTP: 123456
+                      Code sent to{' '}
+                      <strong className="text-[#0a0a0c] tabular-nums">
+                        {authMode === 'LOGIN' ? phoneNumber : signupPhone}
+                      </strong>
                     </span>
                   </div>
 
@@ -449,8 +399,8 @@ function AuthContent({ defaultMode }: LoginPageProps) {
           )}
 
           {/* SIGN UP FORM */}
-          {authMode === 'SIGNUP' && (
-            <form onSubmit={handleSignup} autoComplete="off" className="space-y-4">
+          {authMode === 'SIGNUP' && loginStep === 'PHONE' && (
+            <form onSubmit={handleSendOtp} autoComplete="off" className="space-y-4">
               <div>
                 <label
                   htmlFor="signup-name"
@@ -568,6 +518,7 @@ function AuthContent({ defaultMode }: LoginPageProps) {
                   onClick={() => {
                     setAuthMode('SIGNUP');
                     setError(null);
+                    setLoginStep('PHONE');
                   }}
                   className="font-bold text-[#0a0a0c] hover:underline cursor-pointer"
                 >
@@ -582,6 +533,7 @@ function AuthContent({ defaultMode }: LoginPageProps) {
                   onClick={() => {
                     setAuthMode('LOGIN');
                     setError(null);
+                    setLoginStep('PHONE');
                   }}
                   className="font-bold text-[#0a0a0c] hover:underline cursor-pointer"
                 >
