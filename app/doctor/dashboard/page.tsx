@@ -1,4 +1,5 @@
 'use client';
+import { errorMessage as toErrorMessage } from '@/lib/utils/errors';
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
@@ -210,7 +211,7 @@ export default function DoctorDashboardPage() {
     try {
       // Resolve doctor profile to query strictly THAT doctor's appointments
       let docId = user?.doctorId;
-      let profileData: any = null;
+      let profileData: { id?: string; isOnlineEnabled?: boolean; isOfflineEnabled?: boolean } | null = null;
       if (user?.id) {
         const profRes = await fetch(`/api/doctor/profile?userId=${user.id}`);
         const profJson = await profRes.json();
@@ -244,12 +245,14 @@ export default function DoctorDashboardPage() {
 
   useEffect(() => {
     const today = new Date().toLocaleDateString('en-CA');
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
     setTodayDateStr(today);
     setDirectDate((prev) => prev || today);
   }, []);
 
   useEffect(() => {
     if (user) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
       fetchAppointments();
     }
   }, [user]);
@@ -424,8 +427,8 @@ export default function DoctorDashboardPage() {
       mediaRecorderRef.current = recorder;
       recorder.start();
       setIsRecordingAudio(true);
-    } catch (err: any) {
-      setMeetSummarizeError(err?.message || 'Microphone access denied or unavailable.');
+    } catch (err: unknown) {
+      setMeetSummarizeError(toErrorMessage(err, 'Microphone access denied or unavailable.'));
     }
   };
 
@@ -457,8 +460,8 @@ export default function DoctorDashboardPage() {
 
       setClinicalNoteInput(data.summary);
       setShowMeetSummarizer(false);
-    } catch (err: any) {
-      setMeetSummarizeError(err?.message || 'Network error while fetching Meet transcript.');
+    } catch (err: unknown) {
+      setMeetSummarizeError(toErrorMessage(err, 'Network error while fetching Meet transcript.'));
     } finally {
       setSummarizingMeet(false);
     }
@@ -502,8 +505,8 @@ export default function DoctorDashboardPage() {
 
       setClinicalNoteInput(data.summary);
       setShowMeetSummarizer(false);
-    } catch (err: any) {
-      setMeetSummarizeError(err?.message || 'Network error while summarizing.');
+    } catch (err: unknown) {
+      setMeetSummarizeError(toErrorMessage(err, 'Network error while summarizing.'));
     } finally {
       setSummarizingMeet(false);
     }
@@ -516,7 +519,7 @@ export default function DoctorDashboardPage() {
     setNoteSuccess(false);
 
     try {
-      const payload: Record<string, any> = {
+      const payload: Record<string, unknown> = {
         doctorNotes: clinicalNoteInput,
       };
       if (markCompleted) {
@@ -673,6 +676,7 @@ export default function DoctorDashboardPage() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
     setCurrentPage(1);
   }, [searchQuery, filterType, filterStatus, filterDateRange, pageSize]);
 

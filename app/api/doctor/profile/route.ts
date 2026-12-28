@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
+import { getPrimaryDoctor } from '@/lib/services/booking-service';
+import type { Prisma } from '@prisma/client';
 
 export async function GET(req: NextRequest) {
   try {
@@ -7,11 +9,11 @@ export async function GET(req: NextRequest) {
     const userId = searchParams.get('userId');
     const usernameParam = searchParams.get('username')?.toLowerCase().replace(/^@/, '');
 
-    let doctor: any = null;
+    let doctor: Prisma.DoctorProfileGetPayload<{ include: { user: true } }> | null = null;
 
     if (usernameParam) {
       try {
-        const rawRes = await prisma.$queryRaw<any[]>`
+        const rawRes = await prisma.$queryRaw<{ id: string }[]>`
           SELECT id FROM "DoctorProfile" WHERE username = ${usernameParam} LIMIT 1
         `;
         if (rawRes?.[0]?.id) {
@@ -29,9 +31,12 @@ export async function GET(req: NextRequest) {
             where: { userId },
             include: { user: true },
           })
-        : await prisma.doctorProfile.findFirst({
-            include: { user: true },
-          });
+        : await getPrimaryDoctor({ user: true });
+    }
+
+    // A specific userId that matches nothing is a 404, not a silent fallback to another doctor.
+    if (!doctor && userId) {
+      return NextResponse.json({ error: 'Doctor profile not found' }, { status: 404 });
     }
 
     if (!doctor) {
@@ -68,14 +73,21 @@ export async function GET(req: NextRequest) {
           include: { user: true },
         });
       } else {
-        doctor = user.doctorProfile as any;
+        doctor = await prisma.doctorProfile.findUnique({
+          where: { id: user.doctorProfile.id },
+          include: { user: true },
+        });
       }
     }
 
-    // Fetch persistent username from SQLite
+    if (!doctor) {
+      return NextResponse.json({ error: 'Doctor profile not found' }, { status: 404 });
+    }
+
+    // Fetch persistent username
     let username = 'drpriyasharma';
     try {
-      const rawRes = await prisma.$queryRaw<any[]>`
+      const rawRes = await prisma.$queryRaw<{ username: string | null }[]>`
         SELECT username FROM "DoctorProfile" WHERE id = ${doctor.id} LIMIT 1
       `;
       if (rawRes?.[0]?.username) {
@@ -130,7 +142,7 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (!targetDoctorId) {
-      const firstDoc = await prisma.doctorProfile.findFirst();
+      const firstDoc = await getPrimaryDoctor();
       if (firstDoc) targetDoctorId = firstDoc.id;
     }
 
@@ -155,7 +167,7 @@ export async function PATCH(req: NextRequest) {
       }
 
       // Check for collisions with other doctors
-      const existing = await prisma.$queryRaw<any[]>`
+      const existing = await prisma.$queryRaw<{ id: string }[]>`
         SELECT id FROM "DoctorProfile" WHERE username = ${cleanUsername} AND id != ${targetDoctorId} LIMIT 1
       `;
       if (existing && existing.length > 0) {

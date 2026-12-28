@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
-import { getDoctorAvailableSlots, bookAppointment, getPatientsAheadCount } from '@/lib/services/booking-service';
+import { getDoctorAvailableSlots, bookAppointment, getPatientsAheadCount, BookingError } from '@/lib/services/booking-service';
 
 export async function GET(req: NextRequest) {
   try {
@@ -75,6 +75,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ appointments: [] });
   } catch (error) {
     console.error('[Appointments GET Error]:', error);
+    if (error instanceof BookingError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     return NextResponse.json({ error: 'Failed to fetch appointments' }, { status: 500 });
   }
 }
@@ -111,6 +114,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (chiefComplaint && String(chiefComplaint).length > 1000) {
+      return NextResponse.json({ error: 'Chief complaint must be 1000 characters or fewer' }, { status: 400 });
+    }
+
     const appointment = await bookAppointment({
       patientPhone,
       patientName,
@@ -136,11 +143,13 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json({ success: true, appointment });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[Appointments POST Error]:', error);
-    return NextResponse.json(
-      { error: error?.message || 'Failed to book appointment' },
-      { status: 400 }
-    );
+    // Only our own, user-facing booking errors are returned. Anything else (including Prisma
+    // errors, whose messages contain query internals) gets a generic message.
+    if (error instanceof BookingError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    return NextResponse.json({ error: 'Failed to book appointment' }, { status: 500 });
   }
 }

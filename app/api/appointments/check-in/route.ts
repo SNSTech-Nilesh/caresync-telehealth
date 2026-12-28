@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { checkInAppointment } from '@/lib/services/booking-service';
+import { checkInAppointment, BookingError } from '@/lib/services/booking-service';
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,11 +11,11 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json({ success: true, appointment });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[Check-In POST Error]:', error);
-    return NextResponse.json(
-      { error: error?.message || 'Failed to check in patient' },
-      { status: 400 }
-    );
+    if (error instanceof BookingError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+    return NextResponse.json({ error: 'Failed to check in patient' }, { status: 500 });
   }
 }

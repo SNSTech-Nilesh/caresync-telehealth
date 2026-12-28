@@ -1,4 +1,5 @@
 'use client';
+import { errorMessage as toErrorMessage } from '@/lib/utils/errors';
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -51,8 +52,8 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
 
   // Listen for global open requests from Header or Hero
   useEffect(() => {
-    const handleOpenAuth = (e: any) => {
-      const detail = e.detail || {};
+    const handleOpenAuth = (e: Event) => {
+      const detail = (e as CustomEvent<{ mode?: 'LOGIN' | 'SIGNUP'; role?: 'PATIENT' | 'DOCTOR'; reason?: string; prefillPhone?: string; prefillName?: string }>).detail || {};
       if (detail.mode) setAuthMode(detail.mode);
       if (detail.role) setRole(detail.role);
       if (detail.reason === 'booking') {
@@ -140,8 +141,8 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
       setLoginStep('OTP');
       setOtp(['', '', '', '', '', '']);
       setTimeout(() => otpInputRefs.current[0]?.focus(), 150);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(toErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -191,8 +192,8 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(toErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -243,8 +244,8 @@ export default function AuthModal({ defaultOpen = false }: AuthModalProps) {
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(toErrorMessage(err));
     } finally {
       setLoading(false);
     }

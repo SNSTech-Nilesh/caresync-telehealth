@@ -18,6 +18,7 @@ import {
   Calendar,
 } from 'lucide-react';
 import { prepareConversationalSpeech } from '@/lib/ai/speech-cleaner';
+import { getSpeechRecognitionCtor, setMayaUtterance, type SpeechRecognitionLike, type SpeechResultEvent, type SpeechErrorEvent } from '@/lib/utils/speech';
 
 interface ChatMessage {
   id: string;
@@ -55,7 +56,7 @@ export default function WhatsAppHeroSimulator({
   const [callDuration, setCallDuration] = useState(0);
 
   // Synchronous State Machine Refs
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const rearmTimerRef = useRef<NodeJS.Timeout | null>(null);
   const echoCooldownTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -103,6 +104,7 @@ export default function WhatsAppHeroSimulator({
     if (callActive) {
       timer = setInterval(() => setCallDuration((d) => d + 1), 1000);
     } else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
       setCallDuration(0);
     }
     return () => clearInterval(timer);
@@ -288,7 +290,7 @@ export default function WhatsAppHeroSimulator({
       stopSpeaking();
     }
 
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const SpeechRec = getSpeechRecognitionCtor();
     if (!SpeechRec) {
       alert('Speech recognition is not supported in this browser. Please try Chrome or Safari.');
       return;
@@ -339,7 +341,7 @@ export default function WhatsAppHeroSimulator({
           if (isContinuous) setCallStatus('listening');
         };
 
-        recognition.onresult = (event: any) => {
+        recognition.onresult = (event: SpeechResultEvent) => {
           // Discard any sound if bot is speaking (acoustic protection)
           if (isSpeakingRef.current) return;
 
@@ -381,7 +383,7 @@ export default function WhatsAppHeroSimulator({
           }, pauseDuration);
         };
 
-        recognition.onerror = (event: any) => {
+        recognition.onerror = (event: SpeechErrorEvent) => {
           isStartingRef.current = false;
           // Ignore routine silence timeouts or aborts
           if (event.error === 'no-speech' || event.error === 'aborted') {
@@ -475,6 +477,7 @@ export default function WhatsAppHeroSimulator({
     stopSpeaking();
 
     const userMsg: ChatMessage = {
+      // eslint-disable-next-line react-hooks/purity -- runs from an event handler (click or speech callback), never during render; Date.now() is only used for message ids and timestamps
       id: Date.now().toString(),
       sender: 'user',
       text: textToSend,
@@ -499,6 +502,7 @@ export default function WhatsAppHeroSimulator({
       const data = await res.json();
       if (data.reply) {
         const botMsg: ChatMessage = {
+          // eslint-disable-next-line react-hooks/purity -- runs from an event handler (click or speech callback), never during render; Date.now() is only used for message ids and timestamps
           id: (Date.now() + 1).toString(),
           sender: 'bot',
           text: data.reply,

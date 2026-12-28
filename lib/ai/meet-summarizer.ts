@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, type Part } from '@google/genai';
 
 export interface SummarizeMeetInput {
   transcript?: string;
@@ -68,7 +68,7 @@ Rules:
 - Keep language clear and easy for the patient to understand while remaining clinically accurate for the doctor.
 - If the conversation is in Hindi or Hinglish, summarize clearly in English (keeping key Hindi terms in parentheses only if helpful).`;
 
-  const parts: any[] = [];
+  const parts: Part[] = [];
 
   if (audioBuffer) {
     const cleanMimeType = mimeType.split(';')[0].trim() || 'audio/webm';
@@ -104,7 +104,7 @@ Output ONLY the structured clinical note following the exact Output Requirements
   });
 
   const candidate = response.candidates?.[0];
-  const textPart = candidate?.content?.parts?.find((p: any) => p.text && !p.thought);
+  const textPart = candidate?.content?.parts?.find((p) => p.text && !p.thought);
   const summary = (textPart?.text || response.text || '').trim();
 
   if (!summary) {

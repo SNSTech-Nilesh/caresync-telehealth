@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
     let username: string | undefined = undefined;
     if (user.doctorProfile) {
       try {
-        const rawRes = await prisma.$queryRaw<any[]>`
+        const rawRes = await prisma.$queryRaw<{ username: string | null }[]>`
           SELECT username FROM "DoctorProfile" WHERE id = ${user.doctorProfile.id} LIMIT 1
         `;
         if (rawRes?.[0]?.username) {

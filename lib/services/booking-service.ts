@@ -1,11 +1,43 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 import { createGoogleMeetLink } from './gmeet-service';
 import { sendAppointmentAlerts } from './sms-service';
+
+/** User-facing booking error. `status` is the HTTP status the API layer should return. */
+export class BookingError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = 'BookingError';
+    this.status = status;
+  }
+}
 
 export interface TimeSlot {
   time: string; // e.g. "10:00 AM"
   isoString: string; // ISO datetime string
   available: boolean;
+}
+
+type DbClient = Prisma.TransactionClient | typeof prisma;
+
+/** Formats a Date as YYYY-MM-DD in server local time (matches how slots are generated). */
+function formatLocalDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * The doctor used when a request does not name one.
+ * Deterministic: always the earliest-created profile, so a later-created profile can never displace it.
+ */
+export async function getPrimaryDoctor<I extends Prisma.DoctorProfileInclude | undefined>(include?: I) {
+  return prisma.doctorProfile.findFirst({
+    orderBy: { createdAt: 'asc' },
+    ...(include ? { include } : {}),
+  }) as Promise<Prisma.DoctorProfileGetPayload<{ include: I }> | null>;
 }
 
 /**
@@ -20,22 +52,20 @@ export async function getDoctorAvailableSlots({
   date: string; // YYYY-MM-DD
   appointmentType?: 'ONLINE' | 'OFFLINE';
 }): Promise<TimeSlot[]> {
-  // If no doctorId provided, pick the primary doctor
   const doctor = doctorId
     ? await prisma.doctorProfile.findUnique({
         where: { id: doctorId },
         include: { schedules: true },
       })
-    : await prisma.doctorProfile.findFirst({
-        include: { schedules: true },
-      });
+    : await getPrimaryDoctor({ schedules: true });
 
-  if (!doctor) throw new Error('Doctor profile not found');
+  if (!doctor) throw new BookingError('Doctor profile not found', 404);
 
   if (appointmentType === 'ONLINE' && !doctor.isOnlineEnabled) return [];
   if (appointmentType === 'OFFLINE' && !doctor.isOfflineEnabled) return [];
 
   const targetDate = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(targetDate.getTime())) throw new BookingError('Invalid date', 400);
   const dayOfWeek = targetDate.getDay(); // 0 = Sun, 1 = Mon...
 
   // Find schedule for this day
@@ -126,9 +156,9 @@ function getDayBounds(date = new Date()): { dayStart: Date; dayEnd: Date } {
   return { dayStart, dayEnd };
 }
 
-async function getNextDailyTokenNumber(doctorId: string, appointmentDate: Date): Promise<number> {
+async function getNextDailyTokenNumber(db: DbClient, doctorId: string, appointmentDate: Date): Promise<number> {
   const { dayStart, dayEnd } = getDayBounds(appointmentDate);
-  const agg = await prisma.appointment.aggregate({
+  const agg = await db.appointment.aggregate({
     where: {
       doctorId,
       scheduledAt: { gte: dayStart, lte: dayEnd },
@@ -137,6 +167,14 @@ async function getNextDailyTokenNumber(doctorId: string, appointmentDate: Date):
     _max: { tokenNumber: true },
   });
   return (agg._max.tokenNumber || 0) + 1;
+}
+
+/**
+ * Serialises writes for one key inside a transaction (released at commit/rollback).
+ * Used so two concurrent requests for the same slot (or the same clinic day's tokens) cannot interleave.
+ */
+async function lockKey(tx: Prisma.TransactionClient, key: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
 }
 
 /**
@@ -170,52 +208,50 @@ export async function checkInAppointment({
 }) {
   const cleanCode = bookingCode?.trim().toUpperCase();
   if (!appointmentId && !cleanCode) {
-    throw new Error('Booking ID or appointment ID is required to check in.');
+    throw new BookingError('Booking ID or appointment ID is required to check in.');
   }
 
+  // Lookup is exact: appointment UUID, or the 7-character Booking ID. No prefix matching.
   const appt = await prisma.appointment.findFirst({
-    where: appointmentId
-      ? { id: appointmentId }
-      : {
-          OR: [
-            { bookingCode: cleanCode },
-            { id: { startsWith: cleanCode!.toLowerCase() } },
-          ],
-        },
+    where: appointmentId ? { id: appointmentId } : { bookingCode: cleanCode },
     include: { patient: true, doctor: true },
   });
 
   if (!appt) {
-    throw new Error('No appointment found with that Booking ID.');
+    throw new BookingError('No appointment found with that Booking ID.', 404);
   }
 
   if (appt.appointmentType !== 'OFFLINE') {
-    throw new Error('Tokens are only issued for In-Clinic visits. Online visits use Google Meet.');
+    throw new BookingError('Tokens are only issued for In-Clinic visits. Online visits use Google Meet.');
   }
 
   if (appt.status === 'CANCELLED') {
-    throw new Error('Cannot check in a cancelled appointment.');
+    throw new BookingError('Cannot check in a cancelled appointment.');
   }
 
   if (appt.status === 'COMPLETED') {
-    throw new Error('This consultation is already marked as completed.');
+    throw new BookingError('This consultation is already marked as completed.');
   }
 
   if (appt.status === 'CHECKED_IN' && appt.tokenNumber) {
     return appt;
   }
 
-  const now = new Date();
-  const nextToken = await getNextDailyTokenNumber(appt.doctorId, appt.scheduledAt);
+  // Lock per doctor per day so two check-ins cannot receive the same token number.
+  return prisma.$transaction(async (tx) => {
+    const { dayStart } = getDayBounds(appt.scheduledAt);
+    await lockKey(tx, `checkin:${appt.doctorId}:${dayStart.toISOString()}`);
 
-  return prisma.appointment.update({
-    where: { id: appt.id },
-    data: {
-      status: 'CHECKED_IN',
-      tokenNumber: nextToken,
-      checkedInAt: now,
-    },
-    include: { patient: true, doctor: true },
+    const nextToken = await getNextDailyTokenNumber(tx, appt.doctorId, appt.scheduledAt);
+    return tx.appointment.update({
+      where: { id: appt.id },
+      data: {
+        status: 'CHECKED_IN',
+        tokenNumber: nextToken,
+        checkedInAt: new Date(),
+      },
+      include: { patient: true, doctor: true },
+    });
   });
 }
 
@@ -254,6 +290,12 @@ export async function bookAppointment({
   checkInNow?: boolean;
 }) {
   const scheduledDate = new Date(scheduledAt);
+  if (Number.isNaN(scheduledDate.getTime())) {
+    throw new BookingError('Invalid appointment time.');
+  }
+  if (scheduledDate.getTime() <= Date.now()) {
+    throw new BookingError('That time has already passed. Please choose a future slot.');
+  }
 
   // Find Doctor
   const doctor = doctorId
@@ -261,17 +303,26 @@ export async function bookAppointment({
         where: { id: doctorId },
         include: { user: true },
       })
-    : await prisma.doctorProfile.findFirst({
-        include: { user: true },
-      });
+    : await getPrimaryDoctor({ user: true });
 
-  if (!doctor) throw new Error('Doctor profile not found');
+  if (!doctor) throw new BookingError('Doctor profile not found', 404);
 
   if (appointmentType === 'ONLINE' && !doctor.isOnlineEnabled) {
-    throw new Error('Online video consultations are currently paused by the doctor.');
+    throw new BookingError('Online video consultations are currently paused by the doctor.');
   }
   if (appointmentType === 'OFFLINE' && !doctor.isOfflineEnabled) {
-    throw new Error('In-clinic visits are currently paused by the doctor.');
+    throw new BookingError('In-clinic visits are currently paused by the doctor.');
+  }
+
+  // The time must be a slot start on the doctor's published schedule for that day.
+  const scheduleSlots = await getDoctorAvailableSlots({
+    doctorId: doctor.id,
+    date: formatLocalDate(scheduledDate),
+    appointmentType,
+  });
+  const onSchedule = scheduleSlots.some((s) => s.isoString === scheduledDate.toISOString());
+  if (!onSchedule) {
+    throw new BookingError('That time is not a bookable slot for this doctor. Please choose a listed slot.');
   }
 
   // Find or create Patient
@@ -280,7 +331,7 @@ export async function bookAppointment({
   });
 
   if (patient && patient.role === 'DOCTOR') {
-    throw new Error('This phone number belongs to a Doctor account and cannot be used for patient bookings.');
+    throw new BookingError('This phone number belongs to a Doctor account and cannot be used for patient bookings.');
   }
 
   const isSelfBooking = !relation || relation.trim().toLowerCase() === 'self';
@@ -308,17 +359,18 @@ export async function bookAppointment({
   const visitPatientName = (bookedForName || patientName || patient.name).trim();
   const visitRelation = relation?.trim() || (bookedForName && bookedForName.trim() !== patient.name ? 'Family' : 'Self');
 
-  // Conflict check: Ensure slot is not already taken
-  const conflict = await prisma.appointment.findFirst({
+  // Early, non-authoritative conflict check so we don't create a Meet room for a taken slot.
+  // The authoritative check runs again inside the locked transaction below.
+  const earlyConflict = await prisma.appointment.findFirst({
     where: {
       doctorId: doctor.id,
       scheduledAt: scheduledDate,
       status: { not: 'CANCELLED' },
     },
+    select: { id: true },
   });
-
-  if (conflict) {
-    throw new Error('This time slot is already booked. Please choose another slot.');
+  if (earlyConflict) {
+    throw new BookingError('This time slot is already booked. Please choose another slot.');
   }
 
   // Generate Google Meet Link if ONLINE
@@ -333,52 +385,73 @@ export async function bookAppointment({
     meetLink = meetResult.meetLink;
   }
 
-  // Generate unique 7-character Booking ID (e.g. ABC123X)
-  let bookingCode = generateBookingCode();
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const exists = await prisma.appointment.findUnique({ where: { bookingCode } });
-    if (!exists) break;
-    bookingCode = generateBookingCode();
-  }
-
   const shouldCheckInImmediately = Boolean(checkInNow && appointmentType === 'OFFLINE');
   const now = new Date();
-  const initialTokenNumber = shouldCheckInImmediately
-    ? await getNextDailyTokenNumber(doctor.id, scheduledDate)
-    : null;
 
-  // Create Appointment in Database
-  const appointment = await prisma.appointment.create({
-    data: {
-      bookingCode,
-      patientId: patient.id,
-      bookedForName: visitPatientName,
-      relation: visitRelation,
-      ...(gender?.trim() ? { gender: gender.trim() } : {}),
-      ...(dateOfBirth?.trim() ? { dateOfBirth: dateOfBirth.trim() } : {}),
-      doctorId: doctor.id,
-      appointmentType,
-      scheduledAt: scheduledDate,
-      durationMinutes: doctor.slotDurationMinutes,
-      status: shouldCheckInImmediately ? 'CHECKED_IN' : 'SCHEDULED',
-      ...(initialTokenNumber !== null ? { tokenNumber: initialTokenNumber, checkedInAt: now } : {}),
-      meetLink,
-      chiefComplaint,
-      aiSymptomSummary,
-      source,
-      ...(vitals?.bloodPressure ? { bloodPressure: vitals.bloodPressure } : {}),
-      ...(vitals?.heartRate ? { heartRate: vitals.heartRate } : {}),
-      ...(vitals?.oxygenSaturation ? { oxygenSaturation: vitals.oxygenSaturation } : {}),
-      ...(vitals?.bodyTemperature ? { bodyTemperature: vitals.bodyTemperature } : {}),
-      ...(vitals?.respiratoryRate ? { respiratoryRate: vitals.respiratoryRate } : {}),
-      ...(vitals?.height ? { height: vitals.height } : {}),
-      ...(vitals?.weight ? { weight: vitals.weight } : {}),
+  const appointment = await prisma.$transaction(
+    async (tx) => {
+      // Serialise all bookings for this doctor + slot. Without this, concurrent requests
+      // can all pass the conflict check before any of them inserts.
+      await lockKey(tx, `slot:${doctor.id}:${scheduledDate.toISOString()}`);
+
+      const conflict = await tx.appointment.findFirst({
+        where: {
+          doctorId: doctor.id,
+          scheduledAt: scheduledDate,
+          status: { not: 'CANCELLED' },
+        },
+        select: { id: true },
+      });
+      if (conflict) {
+        throw new BookingError('This time slot is already booked. Please choose another slot.');
+      }
+
+      // Generate unique 7-character Booking ID (e.g. ABC123X)
+      let bookingCode = generateBookingCode();
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const exists = await tx.appointment.findUnique({ where: { bookingCode } });
+        if (!exists) break;
+        bookingCode = generateBookingCode();
+      }
+
+      const initialTokenNumber = shouldCheckInImmediately
+        ? await getNextDailyTokenNumber(tx, doctor.id, scheduledDate)
+        : null;
+
+      return tx.appointment.create({
+        data: {
+          bookingCode,
+          patientId: patient.id,
+          bookedForName: visitPatientName,
+          relation: visitRelation,
+          ...(gender?.trim() ? { gender: gender.trim() } : {}),
+          ...(dateOfBirth?.trim() ? { dateOfBirth: dateOfBirth.trim() } : {}),
+          doctorId: doctor.id,
+          appointmentType,
+          scheduledAt: scheduledDate,
+          durationMinutes: doctor.slotDurationMinutes,
+          status: shouldCheckInImmediately ? 'CHECKED_IN' : 'SCHEDULED',
+          ...(initialTokenNumber !== null ? { tokenNumber: initialTokenNumber, checkedInAt: now } : {}),
+          meetLink,
+          chiefComplaint,
+          aiSymptomSummary,
+          source,
+          ...(vitals?.bloodPressure ? { bloodPressure: vitals.bloodPressure } : {}),
+          ...(vitals?.heartRate ? { heartRate: vitals.heartRate } : {}),
+          ...(vitals?.oxygenSaturation ? { oxygenSaturation: vitals.oxygenSaturation } : {}),
+          ...(vitals?.bodyTemperature ? { bodyTemperature: vitals.bodyTemperature } : {}),
+          ...(vitals?.respiratoryRate ? { respiratoryRate: vitals.respiratoryRate } : {}),
+          ...(vitals?.height ? { height: vitals.height } : {}),
+          ...(vitals?.weight ? { weight: vitals.weight } : {}),
+        },
+        include: {
+          doctor: true,
+          patient: true,
+        },
+      });
     },
-    include: {
-      doctor: true,
-      patient: true,
-    },
-  });
+    { timeout: 15000 }
+  );
 
   // Format scheduled time for SMS e.g. "Oct 31, 2026 at 03:00 PM"
   const formattedTime = scheduledDate.toLocaleString('en-IN', {

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDoctorAvailableSlots, bookAppointment } from '@/lib/services/booking-service';
+import { errorMessage } from '@/lib/utils/errors';
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,7 +12,7 @@ export async function POST(req: NextRequest) {
       const functionName = toolCall?.function?.name;
       const parameters = toolCall?.function?.arguments || {};
 
-      let result: any = { status: 'success' };
+      let result: Record<string, unknown> = { status: 'success' };
 
       if (functionName === 'getAvailableSlots') {
         const slots = await getDoctorAvailableSlots({
@@ -42,9 +43,9 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ received: true });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Voice tools error:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(error, 'Voice tool failed') }, { status: 500 });
   }
 }
 

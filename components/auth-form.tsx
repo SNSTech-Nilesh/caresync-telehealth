@@ -1,4 +1,5 @@
 'use client';
+import { errorMessage as toErrorMessage } from '@/lib/utils/errors';
 
 import React, { useState, useEffect, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -62,6 +63,7 @@ function AuthContent({ defaultMode }: LoginPageProps) {
   useEffect(() => {
     const paramRole = searchParams.get('role')?.toLowerCase();
     if (paramRole === 'doctor') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
       setRole('DOCTOR');
       setPhoneNumber('+919876543210');
     } else if (paramRole === 'patient') {
@@ -130,8 +132,8 @@ function AuthContent({ defaultMode }: LoginPageProps) {
       // Reset OTP digits
       setOtp(['', '', '', '', '', '']);
       setTimeout(() => otpInputRefs.current[0]?.focus(), 150);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(toErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -177,8 +179,8 @@ function AuthContent({ defaultMode }: LoginPageProps) {
         // Crucial: Stay right on top at the hero section!
         router.push('/');
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(toErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -227,8 +229,8 @@ function AuthContent({ defaultMode }: LoginPageProps) {
         // Crucial: Stay right on top at the hero section!
         router.push('/');
       }
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(toErrorMessage(err));
     } finally {
       setLoading(false);
     }

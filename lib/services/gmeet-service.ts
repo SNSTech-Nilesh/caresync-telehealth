@@ -4,6 +4,27 @@
  */
 
 export { generateGoogleCalendarUrl } from './calendar-url';
+import { errorMessage } from '@/lib/utils/errors';
+
+/** Shapes of the Google REST responses we read. Only the fields we use are typed. */
+interface GoogleErrorBody {
+  error?: { message?: string };
+}
+interface CalendarEventResponse extends GoogleErrorBody {
+  id?: string;
+  hangoutLink?: string;
+  conferenceData?: { entryPoints?: Array<{ entryPointType?: string; uri?: string }> };
+}
+interface ConferenceRecordsResponse extends GoogleErrorBody {
+  conferenceRecords?: Array<{ name: string }>;
+}
+interface TranscriptsResponse extends GoogleErrorBody {
+  transcripts?: Array<{ name: string }>;
+}
+interface TranscriptEntriesResponse extends GoogleErrorBody {
+  transcriptEntries?: Array<{ text?: string; participant?: string }>;
+  nextPageToken?: string;
+}
 
 async function getGoogleCalendarAccessToken(): Promise<string | null> {
   if (typeof window !== 'undefined') return null;
@@ -25,8 +46,8 @@ async function getGoogleCalendarAccessToken(): Promise<string | null> {
       oauth2Client.setCredentials({ refresh_token: refreshToken });
       const { token } = await oauth2Client.getAccessToken();
       if (token) return token;
-    } catch (err: any) {
-      console.error('[GMeet] Failed to refresh Google OAuth token:', err.message);
+    } catch (err: unknown) {
+      console.error('[GMeet] Failed to refresh Google OAuth token:', errorMessage(err));
     }
   }
 
@@ -52,8 +73,8 @@ async function getGoogleCalendarAccessToken(): Promise<string | null> {
       const client = await auth.getClient();
       const token = await client.getAccessToken();
       if (token.token) return token.token;
-    } catch (err: any) {
-      console.error('[GMeet] Failed to sign in with Google Service Account:', err.message);
+    } catch (err: unknown) {
+      console.error('[GMeet] Failed to sign in with Google Service Account:', errorMessage(err));
     }
   }
 
@@ -113,7 +134,7 @@ export async function createGoogleMeetLink({
         }
       );
 
-      const data = await res.json();
+      const data = (await res.json()) as CalendarEventResponse;
 
       if (!res.ok) {
         console.error('[Google Calendar API Error]:', data);
@@ -123,7 +144,7 @@ export async function createGoogleMeetLink({
       // Extract genuine Google Meet video link
       const liveMeetLink =
         data.hangoutLink ||
-        data.conferenceData?.entryPoints?.find((e: any) => e.entryPointType === 'video')?.uri;
+        data.conferenceData?.entryPoints?.find((e) => e.entryPointType === 'video')?.uri;
 
       if (liveMeetLink) {
         console.log(`[GMeet] Successfully created official Google Meet room: ${liveMeetLink}`);
@@ -132,8 +153,8 @@ export async function createGoogleMeetLink({
           calendarEventId: data.id,
         };
       }
-    } catch (err: any) {
-      console.error('[GMeet] Error creating Google Meet event via Google Calendar API:', err.message);
+    } catch (err: unknown) {
+      console.error('[GMeet] Error creating Google Meet event via Google Calendar API:', errorMessage(err));
     }
   } else {
     console.warn(
@@ -211,7 +232,7 @@ export async function fetchGoogleMeetTranscript(meetLink?: string | null): Promi
       };
     }
 
-    const confData = await confRes.json();
+    const confData = (await confRes.json()) as ConferenceRecordsResponse;
     if (!confRes.ok) {
       return {
         ok: false,
@@ -220,7 +241,7 @@ export async function fetchGoogleMeetTranscript(meetLink?: string | null): Promi
       };
     }
 
-    const records: any[] = confData.conferenceRecords || [];
+    const records = confData.conferenceRecords || [];
     if (records.length === 0) {
       return {
         ok: false,
@@ -234,7 +255,7 @@ export async function fetchGoogleMeetTranscript(meetLink?: string | null): Promi
 
     // 2. List transcripts for that conference record
     const transRes = await fetch(`https://meet.googleapis.com/v2/${latestRecord.name}/transcripts`, { headers });
-    const transData = await transRes.json();
+    const transData = (await transRes.json()) as TranscriptsResponse;
     if (!transRes.ok) {
       return {
         ok: false,
@@ -243,7 +264,7 @@ export async function fetchGoogleMeetTranscript(meetLink?: string | null): Promi
       };
     }
 
-    const transcripts: any[] = transData.transcripts || [];
+    const transcripts = transData.transcripts || [];
     if (transcripts.length === 0) {
       return {
         ok: false,
@@ -265,7 +286,7 @@ export async function fetchGoogleMeetTranscript(meetLink?: string | null): Promi
       if (pageToken) entriesUrl.searchParams.set('pageToken', pageToken);
 
       const entriesRes = await fetch(entriesUrl.toString(), { headers });
-      const entriesData = await entriesRes.json();
+      const entriesData = (await entriesRes.json()) as TranscriptEntriesResponse;
       if (!entriesRes.ok) break;
 
       for (const entry of entriesData.transcriptEntries || []) {
@@ -287,12 +308,12 @@ export async function fetchGoogleMeetTranscript(meetLink?: string | null): Promi
     }
 
     return { ok: true, transcript: fullTranscript };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[GMeet] Transcript fetch error:', err);
     return {
       ok: false,
       reason: 'API_ERROR',
-      error: err?.message || 'Unexpected error fetching Google Meet transcript.',
+      error: errorMessage(err, 'Unexpected error fetching Google Meet transcript.'),
     };
   }
 }

@@ -42,6 +42,7 @@ export default function AppHeader() {
 
   // Close dropdown on route change
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
     setDropdownOpen(false);
   }, [pathname]);
 

@@ -1,4 +1,9 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import type { Content, FunctionCall, GenerateContentResponse, Part } from '@google/genai';
+import { errorMessage, readProp } from '@/lib/utils/errors';
+
+/** Result object returned by each agent tool. Read defensively: fields may be absent. */
+type ToolResult = { success?: boolean; error?: string; [key: string]: unknown };
 import {
   getDoctorAvailableSlots,
   bookAppointment,
@@ -7,6 +12,7 @@ import {
   getPatientsAheadCount,
 } from '@/lib/services/booking-service';
 import { prisma } from '@/lib/db/prisma';
+import { getPrimaryDoctor } from '@/lib/services/booking-service';
 
 // Tool Declarations for Gemini
 const checkSlotsDeclaration = {
@@ -231,9 +237,9 @@ function extractSpokenAndCleanReply(rawText: string): { reply: string; spokenRep
   };
 }
 
-function extractResponseText(resp: any, fallback: string): string {
-  const parts = resp?.candidates?.[0]?.content?.parts || [];
-  const textParts = parts.filter((p: any) => p.text && !p.thought).map((p: any) => p.text);
+function extractResponseText(resp: GenerateContentResponse | null | undefined, fallback: string): string {
+  const parts: Part[] = resp?.candidates?.[0]?.content?.parts || [];
+  const textParts = parts.filter((p) => p.text && !p.thought).map((p) => p.text as string);
   if (textParts.length > 0) return textParts.join('\n').trim();
   if (resp?.text) return resp.text.trim();
   return fallback;
@@ -274,7 +280,7 @@ function parseBookingDateTime(args: {
 }
 
 async function executeTool(
-  call: any,
+  call: FunctionCall,
   fromNumber: string,
   options?: { isGuestWebChat?: boolean; onAuthRequired?: () => void }
 ): Promise<Record<string, unknown>> {
@@ -285,7 +291,7 @@ async function executeTool(
     'update_patient_name',
   ]);
 
-  if (options?.isGuestWebChat && protectedTools.has(call.name)) {
+  if (options?.isGuestWebChat && protectedTools.has(call.name ?? '')) {
     options.onAuthRequired?.();
     return {
       success: false,
@@ -298,9 +304,7 @@ async function executeTool(
     const args = call.args as { date: string; appointment_type?: 'ONLINE' | 'OFFLINE' };
     try {
       const visitType = args.appointment_type || 'ONLINE';
-      const doctor = await prisma.doctorProfile.findFirst({
-        select: { isOnlineEnabled: true, isOfflineEnabled: true },
-      });
+      const doctor = await getPrimaryDoctor({ }).then(d => d && { isOnlineEnabled: d.isOnlineEnabled, isOfflineEnabled: d.isOfflineEnabled });
       if (doctor) {
         if (visitType === 'ONLINE' && !doctor.isOnlineEnabled) {
           return {
@@ -334,8 +338,8 @@ async function executeTool(
         first_slot: availableSlots[0] || null,
         last_slot: availableSlots[availableSlots.length - 1] || null,
       };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch (err: unknown) {
+      return { success: false, error: errorMessage(err) };
     }
   }
 
@@ -426,8 +430,8 @@ async function executeTool(
         doctor_name: booking.doctor.fullName,
         clinic_address: 'Suite 204, CareSync Medical Hub, Indiranagar, Bengaluru',
       };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch (err: unknown) {
+      return { success: false, error: errorMessage(err) };
     }
   }
 
@@ -486,8 +490,8 @@ async function executeTool(
         patient_name: patient.name,
         appointments: formattedAppointments,
       };
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch (err: unknown) {
+      return { success: false, error: errorMessage(err) };
     }
   }
 
@@ -495,8 +499,8 @@ async function executeTool(
     try {
       const res = await cancelLatestAppointment({ patientPhone: fromNumber });
       return res;
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch (err: unknown) {
+      return { success: false, error: errorMessage(err) };
     }
   }
 
@@ -505,8 +509,8 @@ async function executeTool(
     try {
       const res = await updatePatientName({ patientPhone: fromNumber, newName: args.new_name });
       return res;
-    } catch (err: any) {
-      return { success: false, error: err.message };
+    } catch (err: unknown) {
+      return { success: false, error: errorMessage(err) };
     }
   }
 
@@ -563,9 +567,9 @@ function isHindiConversation(userMessage: string, history: Array<{ content?: str
   return history.slice(-6).some((h) => h.content && hindiPattern.test(h.content));
 }
 
-function isRetryableError(err: any): boolean {
-  const msg = String(err?.message || err || '').toLowerCase();
-  const status = err?.status || err?.code;
+function isRetryableError(err: unknown): boolean {
+  const msg = errorMessage(err, String(err ?? '')).toLowerCase();
+  const status = readProp(err, 'status') || readProp(err, 'code');
   if (status === 429 || status === 500 || status === 502 || status === 503 || status === 504) return true;
   return /timed out|timeout|econnreset|etimedout|enotfound|fetch failed|network|socket|und_err|503|429|unavailable|overloaded/.test(
     msg
@@ -573,7 +577,7 @@ function isRetryableError(err: any): boolean {
 }
 
 async function callGeminiWithRetry<T>(fn: () => Promise<T>, maxAttempts = 3, timeoutMs = 18000): Promise<T> {
-  let lastError: any;
+  let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       return await Promise.race([
@@ -582,13 +586,13 @@ async function callGeminiWithRetry<T>(fn: () => Promise<T>, maxAttempts = 3, tim
           setTimeout(() => reject(new Error(`AI response timed out after ${timeoutMs}ms`)), timeoutMs)
         ),
       ]);
-    } catch (err: any) {
+    } catch (err: unknown) {
       lastError = err;
       if (attempt === maxAttempts || !isRetryableError(err)) {
         throw err;
       }
       const delayMs = attempt === 1 ? 600 : 1500;
-      console.warn(`[Gemini Retry ${attempt}/${maxAttempts - 1}] ${err?.message || err}`);
+      console.warn(`[Gemini Retry ${attempt}/${maxAttempts - 1}] ${errorMessage(err, String(err))}`);
       await new Promise((r) => setTimeout(r, delayMs));
     }
   }
@@ -596,7 +600,7 @@ async function callGeminiWithRetry<T>(fn: () => Promise<T>, maxAttempts = 3, tim
 }
 
 function buildDeterministicFallbackFromTools(
-  executedTools: Array<{ name: string; result: Record<string, any> }>,
+  executedTools: Array<{ name: string; result: ToolResult }>,
   isHindi: boolean
 ): string | null {
   if (executedTools.length === 0) return null;
@@ -653,10 +657,10 @@ function buildDeterministicFallbackFromTools(
   if (lastCheck) {
     const r = lastCheck.result;
     if (r.success && Array.isArray(r.appointments) && r.appointments.length > 0) {
-      const lines = r.appointments.slice(0, 3).map((a: any, idx: number) => {
-        const dt = new Date(a.date_time);
+      const lines = r.appointments.slice(0, 3).map((a: Record<string, unknown>, idx: number) => {
+        const dt = new Date(String(a.date_time ?? ''));
         const when = isNaN(dt.getTime())
-          ? String(a.date_time)
+          ? String(a.date_time ?? '')
           : dt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
         const bId = a.booking_id || a.id;
         return `${idx + 1}. *${a.doctor}* — ${when} (${a.type})${bId ? ` | Booking ID: *${bId}*` : ''}`;
@@ -687,10 +691,8 @@ function buildDeterministicFallbackFromTools(
 }
 
   const isHindi = isHindiConversation(userMessage, history);
-  const executedTools: Array<{ name: string; result: Record<string, any> }> = [];
-  const doctorAvailability = await prisma.doctorProfile.findFirst({
-    select: { isOnlineEnabled: true, isOfflineEnabled: true },
-  });
+  const executedTools: Array<{ name: string; result: ToolResult }> = [];
+  const doctorAvailability = await getPrimaryDoctor({ }).then(d => d && { isOnlineEnabled: d.isOnlineEnabled, isOfflineEnabled: d.isOfflineEnabled });
   const instructionOptions = {
     isGuestWebChat,
     authenticatedPatientName,
@@ -720,7 +722,7 @@ function buildDeterministicFallbackFromTools(
     ];
 
     // Multi-turn Agentic Tool Execution Loop
-    let currentContents: any[] = [...contents];
+    let currentContents: Content[] = [...contents];
     let finalReplyText = '';
     const MAX_TOOL_ITERATIONS = 4;
 
@@ -737,7 +739,7 @@ function buildDeterministicFallbackFromTools(
       );
 
       const candidate = response.candidates?.[0];
-      const functionCalls = candidate?.content?.parts?.filter((p: any) => p.functionCall);
+      const functionCalls = candidate?.content?.parts?.filter((p) => p.functionCall);
 
       // If no function call, this is the final conversational answer!
       if (!candidate?.content || !functionCalls || functionCalls.length === 0) {
@@ -751,7 +753,7 @@ function buildDeterministicFallbackFromTools(
         const call = part.functionCall;
         if (!call) continue;
         const toolResult = await executeTool(call, fromNumber, { isGuestWebChat, onAuthRequired });
-        executedTools.push({ name: call.name || 'unknown', result: toolResult as Record<string, any> });
+        executedTools.push({ name: call.name || 'unknown', result: toolResult });
         functionResponseParts.push({
           functionResponse: {
             name: call.name,
@@ -784,8 +786,8 @@ function buildDeterministicFallbackFromTools(
           })
         );
         finalReplyText = extractResponseText(summaryResponse, '');
-      } catch (summaryErr: any) {
-        console.warn('[Gemini Summary Turn Failed, using deterministic tool summary]:', summaryErr?.message);
+      } catch (summaryErr: unknown) {
+        console.warn('[Gemini Summary Turn Failed, using deterministic tool summary]:', errorMessage(summaryErr));
       }
     }
 
@@ -824,9 +826,9 @@ function buildDeterministicFallbackFromTools(
     history.push({ role: 'model', content: safeReply });
     await saveSession(fromNumber, history);
     return safeReply;
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[Gemini Agent Error]:', err);
-    import('fs').then(fs => fs.writeFileSync('debug_error.log', (err?.stack || err?.message || String(err))));
+    import('fs').then(fs => fs.writeFileSync('debug_error.log', (err instanceof Error ? err.stack || err.message : String(err))));
 
     // If tools already executed (e.g., booking succeeded) before a network error on the summary turn,
     // NEVER discard that result or ask the user to repeat!

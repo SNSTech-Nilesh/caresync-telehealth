@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { handleWhatsAppMessage } from '@/lib/ai/whatsapp-agent';
 import { transcribeAudioBuffer } from '@/lib/ai/audio-transcribe';
 import { prisma } from '@/lib/db/prisma';
+import { errorMessage } from '@/lib/utils/errors';
 
 /**
  * WhatsApp Webhook (Supports Text & Voice Messages)
@@ -78,8 +79,8 @@ export async function POST(req: NextRequest) {
         if (transcript) {
           messageText = transcript;
         }
-      } catch (err: any) {
-        console.error('[Voice Transcription Failed]:', err.message);
+      } catch (err: unknown) {
+        console.error('[Voice Transcription Failed]:', errorMessage(err));
       }
     }
 
