@@ -93,7 +93,25 @@ export default function PayPanel({
     if (over && !paying) void check();
   }, [over, paying, check]);
 
+  const payLater = async () => {
+    setPaying(true);
+    setError(null);
+    try {
+      const r = await api<BookingState>(`/api/bookings/${pending.id}`, { body: { payAtClinic: true } });
+      if (r.state === 'BOOKED') {
+        done.current = true;
+        return onBooked(r.appointment);
+      }
+      await check();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setPaying(false);
+    }
+  };
+
   const letGo = async () => {
+    setPaying(true);
     done.current = true;
     try {
       await api(`/api/bookings/${pending.id}`, { method: 'DELETE' });
@@ -122,7 +140,7 @@ export default function PayPanel({
       ) : (
         <>
           <p className="mt-6">
-            This time is kept for you until {formatTime(pending.heldUntil)}. Your visit is booked once the fee is paid.
+            This time is kept for you until {formatTime(pending.heldUntil)}. {pending.appointmentType === 'OFFLINE' ? 'Pay now, or pay at the clinic when you come.' : 'Your visit is booked once the fee is paid.'}
           </p>
           {error ? (
             <p role="alert" className="mt-4 rounded-control bg-bad-wash px-3 py-2 text-sm text-bad">
@@ -136,11 +154,16 @@ export default function PayPanel({
                 {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}
               </span>
             </button>
+            {pending.appointmentType === 'OFFLINE' ? (
+              <button type="button" className="btn btn-secondary btn-lg" disabled={paying || over} onClick={payLater}>
+                Pay at clinic
+              </button>
+            ) : null}
             <button type="button" className="btn btn-quiet btn-lg" disabled={paying} onClick={letGo}>
               Choose another time
             </button>
           </div>
-          <p className="mt-4 text-sm text-soft">Full refund if you cancel at least {REFUND_HOURS} hours before the visit.</p>
+          <p className="mt-4 text-sm text-soft">If you pay now, you get a full refund when you cancel at least {REFUND_HOURS} hours before the visit.</p>
         </>
       )}
     </div>

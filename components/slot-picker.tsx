@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { addDays, clinicDate, formatDate } from '@/lib/clinic-time';
 import { api, errorText } from '@/lib/api';
 import type { TimeSlot, VisitType } from '@/lib/types/booking';
@@ -28,6 +28,10 @@ export default function SlotPicker({
   const [picked, setPicked] = useState(Boolean(initialDate));
   const [state, setState] = useState<{ key: string; slots: TimeSlot[]; error?: string } | null>(null);
   const key = `${date}|${type}|${version}`;
+  const latest = useRef({ value, onChange });
+  useEffect(() => {
+    latest.current = { value, onChange };
+  });
 
   useEffect(() => {
     let active = true;
@@ -35,6 +39,9 @@ export default function SlotPicker({
       .then(({ slots }) => {
         const usable = slots.filter((s) => showPastToday || +new Date(s.isoString) > Date.now());
         if (!active) return;
+        // The chosen time may have gone to someone else since it was picked.
+        const { value, onChange } = latest.current;
+        if (value && clinicDate(value.isoString) === date && !usable.some((s) => s.isoString === value.isoString && s.available)) onChange(null);
         // Until a day is chosen, skip ahead to the first one that still has an opening.
         if (!picked && !usable.some((s) => s.available) && date < addDays(clinicDate(), 6)) setDate(addDays(date, 1));
         else setState({ key, slots: usable });

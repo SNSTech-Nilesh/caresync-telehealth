@@ -1,7 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { signOutFirebase } from '@/lib/auth/phone-code';
+import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 
 export interface AuthUser {
   id: string;
@@ -42,6 +41,14 @@ export function openAuthDialog(detail: { mode?: 'LOGIN' | 'SIGNUP'; notice?: str
   window.dispatchEvent(new CustomEvent('caresync_open_auth', { detail }));
 }
 
+let signOuts = 0;
+const onSignOut = (changed: () => void) => {
+  window.addEventListener('caresync_signed_out', changed);
+  return () => window.removeEventListener('caresync_signed_out', changed);
+};
+/** How often someone has signed out in this tab. Use it as a key to start a form afresh for the next person. */
+export const useSignOuts = () => useSyncExternalStore(onSignOut, () => signOuts, () => 0);
+
 export function useAuth() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -75,10 +82,13 @@ export function useAuth() {
   };
 
   const logout = () => {
+    signOuts += 1;
+    window.dispatchEvent(new Event('caresync_signed_out'));
     setStoredUser(null);
     setUser(null);
     void fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    void signOutFirebase();
+    // Firebase is large, so it loads only when it is needed.
+    void import('@/lib/auth/phone-code').then((m) => m.signOutFirebase()).catch(() => {});
   };
 
   return {

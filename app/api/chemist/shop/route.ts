@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
-import { ApiError, handle, requireUser } from '@/lib/auth/session';
+import { ApiError, handle, readJson, requireUser } from '@/lib/auth/session';
 import { clean } from '@/lib/chemist/server';
 
 export async function GET(req: NextRequest) {
@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
 export async function PUT(req: NextRequest) {
   return handle('Shop PUT', async () => {
     await requireUser(req, 'CHEMIST');
-    const body = await req.json();
+    const body = await readJson(req);
     const data = {
       name: clean(body.name, 100),
       address: clean(body.address, 200) || null,

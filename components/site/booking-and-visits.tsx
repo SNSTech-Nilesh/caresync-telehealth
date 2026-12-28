@@ -6,34 +6,52 @@ import Segmented from '@/components/segmented';
 import BirthDate from '@/components/birth-date';
 import PayPanel from '@/components/site/pay-panel';
 import MyVisits from '@/components/site/my-visits';
-import { openAuthDialog, useAuth } from '@/lib/hooks/use-auth';
+import { getStoredUser, openAuthDialog, useAuth, useSignOuts, type AuthUser } from '@/lib/hooks/use-auth';
 import { api, errorText } from '@/lib/api';
 import { rupees } from '@/lib/hours';
 import { formatDate, formatTime } from '@/lib/clinic-time';
 import { generateGoogleCalendarUrl } from '@/lib/services/calendar-url';
 import { REFUND_HOURS } from '@/lib/payments/rules';
-import type { BookingState, ConfirmedBooking, DoctorProfileView, PendingBooking, TimeSlot, VisitType } from '@/lib/types/booking';
+import type { BookingState, ConfirmedBooking, DoctorProfileView, PendingBooking, TimeSlot, Visit, VisitType } from '@/lib/types/booking';
 
+/** Paid online while booking, or to reception on the day. */
+type Payment = 'NOW' | 'CLINIC';
+
+const NOBODY = { gender: '', dateOfBirth: '' };
+
+/** What was filled in stays while someone signs in, and is cleared before anyone else can see it. */
 export default function BookingAndVisits({ doctor }: { doctor: DoctorProfileView }) {
   const { user } = useAuth();
+  const [last, setLast] = useState<{ id?: string; turn: number }>({ turn: 0 });
+  if (user && user.id !== last.id) setLast({ id: user.id, turn: last.id ? last.turn + 1 : last.turn });
+  const signOuts = useSignOuts();
+  return <Booking key={`${signOuts}-${last.turn}`} doctor={doctor} user={user} />;
+}
+
+function Booking({ doctor, user }: { doctor: DoctorProfileView; user: AuthUser | null }) {
   const patient = user?.role === 'PATIENT' ? user : null;
   const [type, setType] = useState<VisitType>(doctor.isOfflineEnabled ? 'OFFLINE' : 'ONLINE');
   const [slot, setSlot] = useState<TimeSlot | null>(null);
   const [who, setWho] = useState<'SELF' | 'FAMILY'>('SELF');
   const [family, setFamily] = useState({ name: '', relation: 'Child' });
-  const [about, setAbout] = useState({ gender: '', dateOfBirth: '', reason: '' });
-  const [busy, setBusy] = useState(false);
+  const [people, setPeople] = useState({ SELF: NOBODY, FAMILY: NOBODY });
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState<Payment | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<ConfirmedBooking | null>(null);
   const [held, setHeld] = useState<{ pending: PendingBooking; openNow: boolean } | null>(null);
   const [version, setVersion] = useState(0);
-  const waitingForSignIn = useRef(false);
+  /** The button pressed before signing in. */
+  const waitingForSignIn = useRef<Payment | null>(null);
+  const about = people[who];
+  const setAbout = (patch: Partial<typeof NOBODY>) => setPeople((p) => ({ ...p, [who]: { ...p[who], ...patch } }));
   const free = doctor.consultationFee < 1;
+  const canPayLater = !free && type === 'OFFLINE';
   const closed = !doctor.isOnlineEnabled && !doctor.isOfflineEnabled;
 
-  const book = useCallback(async () => {
+  const book = useCallback(async (payment: Payment) => {
     if (!slot) return;
-    setBusy(true);
+    setBusy(payment);
     setError(null);
     try {
       const result = await api<BookingState>('/api/bookings', {
@@ -45,29 +63,45 @@ export default function BookingAndVisits({ doctor }: { doctor: DoctorProfileView
           relation: who === 'FAMILY' ? family.relation : 'Self',
           gender: about.gender,
           dateOfBirth: about.dateOfBirth,
-          chiefComplaint: about.reason,
+          chiefComplaint: reason,
+          payAtClinic: payment === 'CLINIC',
         },
       });
       if (result.state === 'BOOKED') setBooked(result.appointment);
       else if (result.state === 'WAITING') setHeld({ pending: result.pending, openNow: true });
       setSlot(null);
     } catch (err) {
-      setError(errorText(err));
-      setSlot(null);
+      if (!getStoredUser()) {
+        // Signed out in the meantime: sign in again and carry on where they were.
+        waitingForSignIn.current = payment;
+        openAuthDialog({ notice: 'You were signed out. Confirm your mobile number again to finish booking.' });
+        return;
+      }
+      setError(errorText(err)); // the refreshed list clears the time if someone else has it now
     } finally {
       setVersion((v) => v + 1);
-      setBusy(false);
+      setBusy(null);
     }
-  }, [slot, doctor.id, type, who, family, about]);
+  }, [slot, doctor.id, type, who, family, about, reason]);
 
   // Finishes the booking the person had already filled in before signing in.
   useEffect(() => {
-    if (patient && waitingForSignIn.current) {
-      waitingForSignIn.current = false;
+    const payment = waitingForSignIn.current;
+    if (patient && payment) {
+      waitingForSignIn.current = null;
       // eslint-disable-next-line react-hooks/set-state-in-effect -- continues the submitted form once sign-in completes
-      void book();
+      void book(payment);
     }
   }, [patient, book]);
+
+  // Closing the sign-in window means they do not want to book right now.
+  useEffect(() => {
+    const cancel = () => {
+      waitingForSignIn.current = null;
+    };
+    window.addEventListener('caresync_auth_cancelled', cancel);
+    return () => window.removeEventListener('caresync_auth_cancelled', cancel);
+  }, []);
 
   // A reload or a payment link from reception: show the time already being kept.
   const patientId = patient?.id;
@@ -93,16 +127,31 @@ export default function BookingAndVisits({ doctor }: { doctor: DoctorProfileView
     setVersion((v) => v + 1);
   }, []);
 
+  const bookAnother = () => {
+    setBooked(null);
+    setFamily({ name: '', relation: 'Child' });
+    setPeople((p) => ({ ...p, FAMILY: NOBODY }));
+    setWho('SELF');
+    setReason('');
+  };
+  // A visit that has been cancelled, here or by the clinic, is no longer "booked".
+  const onVisits = useCallback((visits: Visit[]) => {
+    setBooked((b) => (b && visits.some((v) => v.id === b.id && v.status === 'CANCELLED') ? null : b));
+  }, []);
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    const pressed = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const payment: Payment = pressed?.value === 'CLINIC' ? 'CLINIC' : 'NOW';
     if (!slot) return setError('Choose a time first.');
+    if (who === 'FAMILY' && !family.name.trim()) return setError('Enter the name of the person the visit is for.');
     if (user && !patient) return setError('You are signed in with a staff account. Book from your work screen instead.');
     if (!patient) {
-      waitingForSignIn.current = true;
-      openAuthDialog({ notice: 'Confirm your mobile number, then pay the fee to book the time you chose.' });
+      waitingForSignIn.current = payment;
+      openAuthDialog({ notice: 'Confirm your mobile number to book the time you chose.' });
       return;
     }
-    void book();
+    void book(payment);
   };
 
   return (
@@ -110,13 +159,13 @@ export default function BookingAndVisits({ doctor }: { doctor: DoctorProfileView
       <section id="book" className="bg-card">
         <div className="mx-auto max-w-6xl px-6 py-20 lg:py-24">
           <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em] sm:text-[44px] sm:leading-[52px]">
-            {booked ? 'Your visit is booked' : held && patient ? 'Pay to finish booking' : 'Pick a time'}
+            {booked && patient ? 'Your visit is booked' : held && patient ? 'Pay to finish booking' : 'Pick a time'}
           </h2>
 
           {closed ? (
             <p className="mt-4 text-lg text-soft">Bookings are paused right now. Please check again later.</p>
-          ) : booked ? (
-            <Confirmed booking={booked} doctor={doctor} onAgain={() => setBooked(null)} />
+          ) : booked && patient ? (
+            <Confirmed booking={booked} doctor={doctor} onAgain={bookAnother} />
           ) : held && patient ? (
             <PayPanel
               key={held.pending.id}
@@ -138,6 +187,7 @@ export default function BookingAndVisits({ doctor }: { doctor: DoctorProfileView
                     onChange={(v) => {
                       setType(v);
                       setSlot(null);
+                      setError(null);
                     }}
                     options={[
                       { value: 'OFFLINE', label: 'At the clinic', disabled: !doctor.isOfflineEnabled },
@@ -145,7 +195,15 @@ export default function BookingAndVisits({ doctor }: { doctor: DoctorProfileView
                     ]}
                   />
                 </div>
-                <SlotPicker type={type} value={slot} onChange={setSlot} version={version} />
+                <SlotPicker
+                  type={type}
+                  value={slot}
+                  onChange={(s) => {
+                    setSlot(s);
+                    if (s) setError(null);
+                  }}
+                  version={version}
+                />
               </div>
 
               <div className="space-y-5 bg-wall p-5 sm:p-8">
@@ -179,14 +237,14 @@ export default function BookingAndVisits({ doctor }: { doctor: DoctorProfileView
                     </div>
                   </div>
                 ) : null}
-                <BirthDate value={about.dateOfBirth} onChange={(dateOfBirth) => setAbout((a) => ({ ...a, dateOfBirth }))} />
+                <BirthDate key={who} value={about.dateOfBirth} onChange={(dateOfBirth) => setAbout({ dateOfBirth })} />
                 <div>
                   <p className="label">Sex</p>
                   <Segmented
                     large
                     label="Sex"
                     value={about.gender}
-                    onChange={(gender) => setAbout({ ...about, gender: gender === about.gender ? '' : gender })}
+                    onChange={(gender) => setAbout({ gender: gender === about.gender ? '' : gender })}
                     options={['Female', 'Male', 'Other'].map((g) => ({ value: g, label: g }))}
                   />
                 </div>
@@ -199,8 +257,8 @@ export default function BookingAndVisits({ doctor }: { doctor: DoctorProfileView
                     className="field field-lg"
                     rows={3}
                     maxLength={1000}
-                    value={about.reason}
-                    onChange={(e) => setAbout({ ...about, reason: e.target.value })}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
                   />
                 </div>
                 {error ? (
@@ -208,24 +266,34 @@ export default function BookingAndVisits({ doctor }: { doctor: DoctorProfileView
                     {error}
                   </p>
                 ) : null}
-                <button className="btn btn-primary btn-lg w-full" disabled={busy || !slot}>
-                  {busy
-                    ? 'Keeping your time…'
-                    : slot
-                      ? `${free ? 'Book' : 'Pay and book'} ${formatDate(slot.isoString, { weekday: 'short', day: 'numeric', month: 'short' })}, ${slot.time}`
-                      : 'Choose a time'}
-                </button>
+                <div>
+                  <p className="mb-3 text-lg font-medium" aria-live="polite">
+                    {slot ? `${formatDate(slot.isoString, { weekday: 'short', day: 'numeric', month: 'short' })}, ${slot.time}` : 'Choose a time'}
+                  </p>
+                  <div className="flex flex-col gap-3 sm:flex-row">
+                    <button className="btn btn-primary btn-lg flex-1" value="NOW" disabled={!!busy || !slot}>
+                      {busy === 'NOW' ? 'Booking…' : 'Book now'}
+                    </button>
+                    {canPayLater ? (
+                      <button className="btn btn-secondary btn-lg flex-1" value="CLINIC" disabled={!!busy || !slot}>
+                        {busy === 'CLINIC' ? 'Booking…' : 'Pay at clinic'}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
                 <p className="text-sm text-soft">
                   {free
                     ? 'There is no fee for this visit'
-                    : `${rupees(doctor.consultationFee)} consultation fee, paid now by UPI, card or net banking. Full refund if you cancel at least ${REFUND_HOURS} hours before.`}
+                    : canPayLater
+                      ? `The fee is ${rupees(doctor.consultationFee)}. Book now to pay online, or book and pay at the clinic when you come.`
+                      : `${rupees(doctor.consultationFee)} consultation fee, paid now by UPI, card or net banking. Full refund if you cancel at least ${REFUND_HOURS} hours before.`}
                 </p>
               </div>
             </form>
           )}
         </div>
       </section>
-      {patient ? <MyVisits doctor={doctor} version={version} onChanged={() => setVersion((v) => v + 1)} /> : null}
+      {patient ? <MyVisits doctor={doctor} version={version} onChanged={() => setVersion((v) => v + 1)} onVisits={onVisits} /> : null}
     </>
   );
 }
@@ -249,6 +317,7 @@ function Confirmed({ booking, doctor, onAgain }: { booking: ConfirmedBooking; do
         {online ? 'The video link is also saved under My visits.' : 'Show this code at reception when you arrive and you will get your token.'}
       </p>
       {!online && booking.bookingCode ? <p className="mt-6 text-[40px] font-semibold leading-none tracking-[0.08em] tabular-nums">{booking.bookingCode}</p> : null}
+      {booking.feeDue ? <p className="mt-6 font-medium">Pay {rupees(doctor.consultationFee)} at reception when you arrive, by cash, UPI or card.</p> : null}
       <div className="mt-8 flex flex-wrap gap-3">
         {online && booking.meetLink ? (
           <a className="btn btn-primary h-11" href={booking.meetLink} target="_blank" rel="noopener noreferrer">

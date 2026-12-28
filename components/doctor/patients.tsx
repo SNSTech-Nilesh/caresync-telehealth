@@ -1,5 +1,7 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
@@ -30,7 +32,11 @@ export default function Patients() {
           setRows(r.patients);
           setError(null);
         })
-        .catch((err) => active && setError(errorText(err)));
+        .catch((err) => {
+          if (!active) return;
+          setRows(null); // the earlier list does not belong to this search
+          setError(errorText(err));
+        });
     }, 200);
     return () => {
       active = false;
@@ -74,7 +80,7 @@ export default function Patients() {
           </tbody>
         </table>
         {!rows ? (
-          error ? null : <p className="px-5 py-8 text-soft">Loading…</p>
+          error ? null : <Loader text="Finding patients…" />
         ) : !rows.length ? (
           <p className="px-5 py-8 text-soft">{q ? 'No patient matches that search.' : 'Patients appear here after their first booking.'}</p>
         ) : null}

@@ -1,7 +1,9 @@
 // Prisma schema for CareSync Telehealth & Booking Platform
 
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  // Loads a record and everything it includes in one trip to the database instead of one trip per table.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -48,6 +50,52 @@ model DoctorProfile {
   appointments    Appointment[]    @relation("DoctorAppointments")
   prescriptions   Prescription[]
   bookingRequests BookingRequest[]
+  page            DoctorPage?
+  entries         DoctorEntry[]
+  images          DoctorImage[]
+}
+
+// What patients read about the doctor beyond the letterhead details.
+model DoctorPage {
+  doctor          DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  doctorId        String        @id
+  practisingSince Int? // Year
+  languages       String? // "English, Hindi, Kannada"
+  treats          String? // One condition or service per line
+  updatedAt       DateTime      @updatedAt
+}
+
+// One line of the doctor's record, or one article.
+model DoctorEntry {
+  id        String        @id @default(uuid())
+  doctor    DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  doctorId  String
+  kind      String // "EDUCATION" | "EXPERIENCE" | "CERTIFICATE" | "AWARD" | "MEMBERSHIP" | "RESEARCH" | "ARTICLE"
+  title     String
+  place     String? // College, hospital, issuing body or journal
+  period    String? // "2016" or "2016 to 2020"
+  body      String?
+  link      String?
+  image     DoctorImage?  @relation(fields: [imageId], references: [id], onDelete: SetNull)
+  imageId   String?       @unique
+  createdAt DateTime      @default(now())
+
+  @@index([doctorId, kind])
+}
+
+// Pictures patients can see. Resized in the browser before upload, so each stays small.
+model DoctorImage {
+  id        String        @id @default(uuid())
+  doctor    DoctorProfile @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  doctorId  String
+  kind      String // "PROFILE" | "CLINIC" | "ENTRY"
+  type      String // MIME type
+  data      Bytes
+  caption   String?
+  createdAt DateTime      @default(now())
+  entry     DoctorEntry?
+
+  @@index([doctorId, kind])
 }
 
 model DoctorSchedule {
@@ -59,6 +107,8 @@ model DoctorSchedule {
   endTime   String // e.g. "17:00"
   isOnline  Boolean       @default(true)
   isOffline Boolean       @default(true)
+
+  @@index([doctorId])
 }
 
 model Appointment {
@@ -99,6 +149,9 @@ model Appointment {
   source           String        @default("WEB") // "WEB" | "WHATSAPP" | "DOCTOR_ADMIN"
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
+
+  @@index([doctorId, scheduledAt])
+  @@index([patientId])
 }
 
 model Prescription {

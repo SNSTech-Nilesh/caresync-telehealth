@@ -1,11 +1,14 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import { useCallback, useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import Dialog from '@/components/dialog';
 import Segmented from '@/components/segmented';
 import { Note } from '@/components/chemist/bits';
 import { api, errorText } from '@/lib/api';
+import { useLatest } from '@/lib/hooks/use-latest';
 import { addDays, clinicDate } from '@/lib/clinic-time';
 import { countOf, expiryText, FORMS, inStock, money, usable, type Batch, type Form } from '@/lib/chemist/medicine';
 import type { StockItem } from '@/lib/chemist/types';
@@ -23,13 +26,19 @@ export default function Stock() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
 
+  // What was typed in the batches dialog, by batch.
+  const [counts, setCounts] = useState<Record<string, string>>({});
+  const latest = useLatest();
+
   const load = useCallback(async () => {
+    const newest = latest();
     try {
-      setStock((await api<{ stock: StockItem[] }>('/api/chemist/stock')).stock);
+      const r = await api<{ stock: StockItem[] }>('/api/chemist/stock');
+      if (newest()) setStock(r.stock);
     } catch (err) {
-      setNote({ text: errorText(err), bad: true });
+      if (newest()) setNote({ text: errorText(err), bad: true });
     }
-  }, []);
+  }, [latest]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state is set after the response
     void load();
@@ -81,7 +90,7 @@ export default function Stock() {
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-line">
+          <tbody className="stagger divide-y divide-line">
             {rows.map((m) => {
               const next = usable(m.batches, month)[0];
               const n = inStock(m.batches, month);
@@ -103,7 +112,7 @@ export default function Stock() {
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex justify-end gap-1">
-                      <button type="button" className="btn btn-quiet h-8" onClick={() => setOpenId(m.id)}>
+                      <button type="button" className="btn btn-quiet h-8" onClick={() => { setCounts({}); setOpenId(m.id); }}>
                         Batches
                       </button>
                       <button type="button" className="btn btn-secondary h-8 px-3" onClick={() => setAdding(m)}>
@@ -117,7 +126,7 @@ export default function Stock() {
           </tbody>
         </table>
         {!stock ? (
-          <p className="px-4 py-8 text-soft">{note?.bad ? 'Could not load the stock.' : 'Loading…'}</p>
+          note?.bad ? <p className="px-4 py-8 text-soft">Could not load the stock.</p> : <Loader text="Getting medicines ready…" />
         ) : !stock.length ? (
           <p className="px-4 py-8 text-soft">No medicines yet. Press Add stock and enter the details printed on the pack.</p>
         ) : !rows.length ? (
@@ -138,13 +147,13 @@ export default function Stock() {
         />
       ) : null}
       {open ? (
-        <Dialog title={open.name} onClose={() => setOpenId(null)} wide>
+        <Dialog title={open.name} askFirst={open.batches.some((b) => (counts[b.id] ?? String(b.quantity)) !== String(b.quantity))} onClose={() => setOpenId(null)} wide>
           <p className="mb-4 text-soft">After counting the shelf, type the real number and save it. Set 0 for stock you threw away.</p>
           <ul className="divide-y divide-line border-y border-line">
             {[...open.batches]
               .sort((a, b) => a.expiry.localeCompare(b.expiry))
               .map((b) => (
-                <BatchRow key={`${b.id}-${b.quantity}`} batch={b} expired={b.expiry < month} onSaved={load} />
+                <BatchRow key={b.id} batch={b} value={counts[b.id] ?? String(b.quantity)} onType={(v) => setCounts((c) => ({ ...c, [b.id]: v }))} expired={b.expiry < month} onSaved={load} />
               ))}
           </ul>
         </Dialog>
@@ -153,8 +162,7 @@ export default function Stock() {
   );
 }
 
-function BatchRow({ batch, expired, onSaved }: { batch: Batch; expired: boolean; onSaved: () => Promise<void> }) {
-  const [value, setValue] = useState(String(batch.quantity));
+function BatchRow({ batch, value, onType, expired, onSaved }: { batch: Batch; value: string; onType: (value: string) => void; expired: boolean; onSaved: () => Promise<void> }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
@@ -180,7 +188,7 @@ function BatchRow({ batch, expired, onSaved }: { batch: Batch; expired: boolean;
             {expired ? 'Expired' : 'Expires'} {expiryText(batch.expiry)}, {money(batch.packPrice)} for {batch.unitsPerPack}
           </span>
         </span>
-        <input className="field w-24 tabular-nums" inputMode="numeric" aria-label={`Quantity in batch ${batch.batchNo}`} maxLength={6} value={value} onChange={(e) => setValue(e.target.value.replace(/\D/g, ''))} />
+        <input className="field w-24 tabular-nums" inputMode="numeric" aria-label={`Quantity in batch ${batch.batchNo}`} maxLength={6} value={value} disabled={busy} onChange={(e) => onType(e.target.value.replace(/\D/g, ''))} />
         <button className="btn btn-secondary" disabled={busy || value === '' || Number(value) === batch.quantity}>
           Save
         </button>
@@ -190,20 +198,31 @@ function BatchRow({ batch, expired, onSaved }: { batch: Batch; expired: boolean;
   );
 }
 
+const NEW_MEDICINE = '__new';
+
 function AddDialog({ stock, medicine, onClose, onAdded }: { stock: StockItem[]; medicine: StockItem | null; onClose: () => void; onAdded: (text: string) => void }) {
-  const last = medicine?.batches.at(-1);
+  /** Pack size, price and warning level belong to a medicine, so they change with it. */
+  const packOf = (m: StockItem | null | undefined) => {
+    const last = m?.batches.at(-1);
+    const form = (m?.form ?? 'TABLET') as Form;
+    const tabs = form === 'TABLET' || form === 'CAPSULE';
+    return {
+      form,
+      unitsPerPack: String(last?.unitsPerPack ?? (tabs ? 10 : 1)),
+      packPrice: last ? String(last.packPrice / 100) : '',
+      lowAt: String(m?.lowAt ?? (tabs ? 20 : 3)),
+    };
+  };
   const year = Number(clinicDate().slice(0, 4));
   const [f, setF] = useState({
     name: medicine?.name ?? '',
-    form: (medicine?.form ?? 'TABLET') as Form,
     batchNo: '',
     month: '',
     year: '',
     packs: '',
-    unitsPerPack: String(last?.unitsPerPack ?? 10),
-    packPrice: last ? String(last.packPrice / 100) : '',
-    lowAt: String(medicine?.lowAt ?? 20),
+    ...packOf(medicine),
   });
+  const [typing, setTyping] = useState(() => f.name !== '' && !stock.some((m) => m.name === f.name));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof typeof f, digits?: boolean) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -220,8 +239,8 @@ function AddDialog({ stock, medicine, onClose, onAdded }: { stock: StockItem[]; 
           setError(null);
           try {
             const { month, year: y, ...rest } = f;
-            const r = await api<{ name: string; quantity: number }>('/api/chemist/stock', { body: { ...rest, expiry: `${y}-${month}` } });
-            onAdded(`Added ${countOf(r.quantity, f.form)} of ${r.name}`);
+            const r = await api<{ name: string; quantity: number; form: Form }>('/api/chemist/stock', { body: { ...rest, expiry: `${y}-${month}` } });
+            onAdded(`Added ${countOf(r.quantity, r.form)} of ${r.name}`);
           } catch (err) {
             setError(errorText(err));
             setBusy(false);
@@ -231,26 +250,46 @@ function AddDialog({ stock, medicine, onClose, onAdded }: { stock: StockItem[]; 
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-6">
           {medicine ? null : (
             <>
-              <label className="col-span-2 sm:col-span-4">
-                <span className="label">Medicine, with strength</span>
-                <input
-                  className="field"
-                  required
-                  maxLength={160}
-                  list="stock-names"
-                  placeholder="Tab. Amlodipine 5 mg"
-                  value={f.name}
-                  onChange={(e) => {
-                    const known = stock.find((m) => m.name === e.target.value);
-                    setF({ ...f, name: e.target.value, ...(known ? { form: known.form as Form, lowAt: String(known.lowAt) } : {}) });
-                  }}
-                />
-                <datalist id="stock-names">
-                  {stock.map((m) => (
-                    <option key={m.id} value={m.name} />
-                  ))}
-                </datalist>
-              </label>
+              <div className="col-span-2 sm:col-span-4">
+                <label>
+                  <span className="label">Medicine, with strength</span>
+                  <select
+                    className="field"
+                    value={typing ? NEW_MEDICINE : stock.some((m) => m.name === f.name) ? f.name : ''}
+                    onChange={(e) => {
+                      if (e.target.value === NEW_MEDICINE) {
+                        setTyping(true);
+                        if (!typing) setF({ ...f, name: '', ...packOf(null) });
+                        return;
+                      }
+                      const known = stock.find((m) => m.name === e.target.value);
+                      setTyping(false);
+                      setF({ ...f, name: e.target.value, ...packOf(known) });
+                    }}
+                  >
+                    <option value="" disabled>
+                      Choose a medicine
+                    </option>
+                    {stock.map((m) => (
+                      <option key={m.id} value={m.name}>
+                        {m.name}
+                      </option>
+                    ))}
+                    <option value={NEW_MEDICINE}>Not in the list, type it</option>
+                  </select>
+                </label>
+                {typing ? (
+                  <input
+                    className="field mt-2"
+                    required
+                    maxLength={160}
+                    aria-label="New medicine, with strength"
+                    placeholder="Tab. Amlodipine 5 mg"
+                    value={f.name}
+                    onChange={(e) => setF({ ...f, name: e.target.value })}
+                  />
+                ) : null}
+              </div>
               <label className="col-span-2">
                 <span className="label">Type</span>
                 <select

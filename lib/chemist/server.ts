@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { clinicDate } from '@/lib/clinic-time';
+import { courseCount } from '@/lib/chemist/medicine';
 import { ApiError } from '@/lib/auth/session';
 import type { RxState } from '@/lib/chemist/types';
 
@@ -24,22 +25,33 @@ export const thisMonth = () => clinicDate().slice(0, 7);
 export const patientNameOf = (rx: Rx) => rx.appointment.bookedForName || rx.patient.name;
 export const isClosed = (rx: Rx) => rx.closure?.revision === rx.revision;
 
-/** Units given so far, by prescribed name. */
+/**
+ * Units given so far for each line. Bills are kept by medicine name, so when one medicine is on several lines
+ * (a dose that is stepped down, for example) the earlier lines are filled first.
+ */
 export function givenOf(rx: Rx): Map<string, number> {
+  const left = new Map<string, number>();
+  for (const i of rx.sales.flatMap((s) => s.items)) left.set(i.prescribedName, (left.get(i.prescribedName) ?? 0) + i.quantity);
   const given = new Map<string, number>();
-  for (const i of rx.sales.flatMap((s) => s.items)) given.set(i.prescribedName, (given.get(i.prescribedName) ?? 0) + i.quantity);
+  rx.items.forEach((item, n) => {
+    const total = left.get(item.name) ?? 0;
+    const more = rx.items.slice(n + 1).some((i) => i.name === item.name);
+    const here = more ? Math.min(total, courseCount(item.frequency, item.duration ?? '') ?? total) : total;
+    given.set(item.id, here);
+    left.set(item.name, total - here);
+  });
   return given;
 }
 
 export function stateOf(rx: Rx): RxState {
   const given = givenOf(rx);
-  if (isClosed(rx) || rx.items.every((i) => given.has(i.name))) return 'DONE';
-  return rx.items.some((i) => given.has(i.name)) ? 'PARTLY' : 'WAITING';
+  if (isClosed(rx) || rx.items.every((i) => given.get(i.id))) return 'DONE';
+  return rx.items.some((i) => given.get(i.id)) ? 'PARTLY' : 'WAITING';
 }
 
 export function wholeNumber(v: unknown, label: string, min = 1, max = 100_000): number {
-  const n = Number(v);
-  if (v === '' || v === null || !Number.isInteger(n) || n < min || n > max) {
+  const n = typeof v === 'number' || (typeof v === 'string' && v.trim()) ? Number(v) : NaN;
+  if (!Number.isInteger(n) || n < min || n > max) {
     throw new ApiError(`Enter ${label} as a whole number${min > 0 ? ` of ${min} or more` : ''}.`);
   }
   return n;

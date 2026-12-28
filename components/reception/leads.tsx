@@ -1,12 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import Loader from '@/components/loader';
+
+import { useCallback, useEffect, useState } from 'react';
 import Dialog from '@/components/dialog';
 import Segmented from '@/components/segmented';
 import SlotPicker from '@/components/slot-picker';
 import { mobile } from '@/components/staff/visit-bits';
 import { api, errorText } from '@/lib/api';
 import { clinicDate, formatDate, formatTime } from '@/lib/clinic-time';
+import { useLatest } from '@/lib/hooks/use-latest';
 import { usePoll } from '@/lib/hooks/use-poll';
 import type { ConfirmedBooking, Lead, RefundProblem, TimeSlot, VisitType } from '@/lib/types/booking';
 
@@ -27,17 +30,20 @@ export default function Leads() {
   const [open, setOpen] = useState<{ kind: 'book' | 'call'; lead: Lead } | null>(null);
   const [showClosed, setShowClosed] = useState(false);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
-  const latest = useRef(0);
+  const [failed, setFailed] = useState<string | null>(null);
+  const latest = useLatest();
 
   const load = useCallback(async () => {
-    const turn = ++latest.current;
+    const newest = latest();
     try {
       const next = await api<{ leads: Lead[]; refunds: RefundProblem[] }>('/api/leads');
-      if (latest.current === turn) setData(next);
+      if (!newest()) return;
+      setData(next);
+      setFailed(null);
     } catch (err) {
-      setNote({ text: errorText(err), bad: true });
+      if (newest()) setFailed(errorText(err));
     }
-  }, []);
+  }, [latest]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state is set after the response
     void load();
@@ -82,6 +88,7 @@ export default function Leads() {
       </div>
 
       <div role="status" aria-live="polite">
+        {failed ? <p className="mt-4 rounded-control bg-bad-wash px-3 py-2 text-sm text-bad">{failed}</p> : null}
         {note ? (
           <p className={`mt-4 break-words rounded-control px-3 py-2 text-sm ${note.bad ? 'bg-bad-wash text-bad' : 'bg-accent-wash text-accent'}`}>{note.text}</p>
         ) : null}
@@ -180,7 +187,7 @@ export default function Leads() {
           </tbody>
         </table>
         {!data ? (
-          <p className="px-4 py-8 text-soft">Loading…</p>
+          failed ? null : <Loader text="Getting leads ready…" />
         ) : !shown.length ? (
           <p className="px-4 py-8 text-soft">{showClosed ? 'Nobody here.' : 'Nobody to follow up. People appear here when they pick a time and do not pay.'}</p>
         ) : null}
@@ -236,13 +243,17 @@ function BookLead({ lead, onClose, onSaved }: { lead: Lead; onClose: () => void;
           onChange={(t) => {
             setType(t);
             setSlot(null);
+            setError(null);
           }}
           options={[
             { value: 'OFFLINE', label: 'Clinic visit' },
             { value: 'ONLINE', label: 'Video call' },
           ]}
         />
-        <SlotPicker type={type} value={slot} onChange={setSlot} version={version} initialDate={future ? clinicDate(lead.scheduledAt) : undefined} />
+        <SlotPicker type={type} value={slot} onChange={(s) => {
+          setSlot(s);
+          if (s) setError(null);
+        }} version={version} initialDate={future ? clinicDate(lead.scheduledAt) : undefined} />
         {error ? (
           <p role="alert" className="rounded-control bg-bad-wash px-3 py-2 text-sm text-bad">
             {error}

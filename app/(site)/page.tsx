@@ -1,6 +1,8 @@
 import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { getPublicDoctor } from '@/lib/services/doctor-service';
+import { getPublicPage } from '@/lib/services/doctor-page';
+import Articles from '@/components/site/articles';
 import DoctorHero from '@/components/site/doctor-hero';
 import AboutDoctor from '@/components/site/about-doctor';
 import Fees from '@/components/site/fees';
@@ -23,15 +25,17 @@ async function Home() {
   if (!doctor) {
     return <p className="mx-auto max-w-6xl px-6 py-24 text-soft">The clinic has not been set up yet.</p>;
   }
+  const page = await getPublicPage(doctor.id);
   return (
     <>
       <DoctorHero doctor={doctor} />
       <BookingAndVisits doctor={doctor} />
-      <AboutDoctor doctor={doctor} />
+      <AboutDoctor doctor={doctor} page={page} />
       <Fees doctor={doctor} />
       <VisitSteps />
+      <Articles page={page} />
       <Questions />
-      <ClinicSection doctor={doctor} />
+      <ClinicSection doctor={doctor} photos={page.clinicPhotos} />
     </>
   );
 }

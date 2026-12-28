@@ -1,0 +1,10 @@
+{
+  "name": "caresync-tests",
+  "private": true,
+  "description": "Kept apart from the app so test tools are never installed on Vercel.",
+  "scripts": { "test": "playwright test" },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "embedded-postgres": "17.12.0-beta.19"
+  }
+}

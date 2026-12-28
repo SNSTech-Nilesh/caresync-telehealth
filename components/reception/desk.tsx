@@ -1,12 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Loader from '@/components/loader';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import BookDialog from '@/components/staff/book-dialog';
 import Dialog from '@/components/dialog';
 import Token from '@/components/token';
 import { StatusTag, VitalsFields, VitalsLine, ageSex, mobile, visitName, vitalsOf } from '@/components/staff/visit-bits';
 import { api, errorText, printPdf } from '@/lib/api';
+import { useLatest } from '@/lib/hooks/use-latest';
 import { usePoll } from '@/lib/hooks/use-poll';
 import { addDays, clinicDate, formatDate, formatTime } from '@/lib/clinic-time';
 import { rxNumber } from '@/lib/prescription/frequency';
@@ -26,12 +29,16 @@ export default function Desk() {
   const [date, setDate] = useState(today);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [visits, setVisits] = useState<Visit[] | null>(null);
+  const [loaded, setLoaded] = useState<{ view: string; visits: Visit[] } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [doctor, setDoctor] = useState<DoctorProfileView | null>(null);
   const [open, setOpen] = useState<Open>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const latest = useRef(0);
+  const latest = useLatest();
+  // One day's list is never shown under another day's heading.
+  const view = query ? 'search' : date;
+  const visits = loaded?.view === view ? loaded.visits : null;
 
   useEffect(() => {
     const id = setTimeout(() => setQuery(search.trim()), 250);
@@ -40,26 +47,42 @@ export default function Desk() {
 
   const load = useCallback(async () => {
     const url = query ? `/api/appointments?q=${encodeURIComponent(query)}` : `/api/appointments?date=${date}`;
-    const turn = ++latest.current;
+    const newest = latest();
     try {
       const { appointments } = await api<{ appointments: Visit[] }>(url);
-      if (latest.current === turn) setVisits(appointments); // an older answer must not replace a newer one
+      if (!newest()) return; // an older answer must not replace a newer one
+      setLoaded({ view, visits: appointments });
+      setFailed(null);
     } catch (err) {
-      setNote({ text: errorText(err), bad: true });
+      if (newest()) setFailed(errorText(err));
     }
-  }, [date, query]);
+  }, [date, query, view, latest]);
+  // Reads what is on screen now, which may be another day than when a button was pressed.
+  const [reads, setReads] = useState(0);
+  const refresh = () => setReads((n) => n + 1);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state is set after the response
     void load();
-  }, [load]);
+  }, [load, reads]);
   usePoll(load, 15_000);
 
-  useEffect(() => {
-    api<{ profile: DoctorProfileView }>('/api/doctor/profile')
-      .then((r) => setDoctor(r.profile))
-      .catch(() => {});
-  }, []);
+  const loadDoctor = useCallback(
+    () =>
+      api<{ profile: DoctorProfileView }>('/api/doctor/profile')
+        .then((r) => setDoctor(r.profile))
+        .catch(() => {}),
+    []
+  );
+  useEffect(() => void loadDoctor(), [loadDoctor]);
+  usePoll(loadDoctor, 60_000);
+
+  const goTo = (day: string) => {
+    setSearch('');
+    setQuery('');
+    setNote(null);
+    setDate(day);
+  };
 
   /** Runs one desk action, then refreshes the list. */
   const act = async (id: string, fn: () => Promise<string | void>) => {
@@ -71,8 +94,8 @@ export default function Desk() {
     } catch (err) {
       setNote({ text: errorText(err), bad: true });
     } finally {
-      setBusy(null);
-      void load();
+      setBusy((b) => (b === id ? null : b));
+      refresh();
     }
   };
 
@@ -86,7 +109,9 @@ export default function Desk() {
       const money = v.paymentMethod === 'RAZORPAY' ? ` The ₹${v.feeAmount?.toLocaleString('en-IN')} paid online goes back to them.` : '';
       if (status === 'CANCELLED' && !confirm(`Cancel ${visitName(v)}’s visit?${money}`)) return;
       await api(`/api/appointments/${v.id}`, { method: 'PATCH', body: { status } });
-      if (status === 'NO_SHOW') setOpen({ kind: 'book', freed: { iso: v.scheduledAt, type: v.appointmentType } });
+      // A walk-in had no time of their own to give away.
+      const hadSlot = +new Date(v.scheduledAt) % 60_000 === 0;
+      if (status === 'NO_SHOW' && hadSlot) setOpen({ kind: 'book', freed: { iso: v.scheduledAt, type: v.appointmentType } });
     });
   const print = (v: Visit, copy?: 'medicines') =>
     act(v.id, async () => {
@@ -116,18 +141,18 @@ export default function Desk() {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-1">
-          <button type="button" className="btn btn-secondary size-9 px-0" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>
+          <button type="button" className="btn btn-secondary size-9 px-0" aria-label="Previous day" onClick={() => goTo(addDays(date, -1))}>
             <ChevronLeft size={18} strokeWidth={1.5} />
           </button>
-          <button type="button" className="btn btn-secondary size-9 px-0" aria-label="Next day" onClick={() => setDate(addDays(date, 1))}>
+          <button type="button" className="btn btn-secondary size-9 px-0" aria-label="Next day" onClick={() => goTo(addDays(date, 1))}>
             <ChevronRight size={18} strokeWidth={1.5} />
           </button>
         </div>
         <h1 className="mr-auto text-[28px] font-medium leading-9">
           {query ? 'Search results' : formatDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}
         </h1>
-        {date !== today && !query ? (
-          <button type="button" className="btn btn-quiet" onClick={() => setDate(today)}>
+        {date !== today || query ? (
+          <button type="button" className="btn btn-quiet" onClick={() => goTo(today)}>
             Back to today
           </button>
         ) : null}
@@ -142,6 +167,7 @@ export default function Desk() {
       </div>
 
       <div role="status" aria-live="polite">
+        {failed ? <p className="mt-4 rounded-control bg-bad-wash px-3 py-2 text-sm text-bad">{failed}</p> : null}
         {note ? (
           <p className={`mt-4 rounded-control px-3 py-2 text-sm ${note.bad ? 'bg-bad-wash text-bad' : 'bg-accent-wash text-accent'}`}>{note.text}</p>
         ) : null}
@@ -245,7 +271,7 @@ export default function Desk() {
             </tbody>
           </table>
           {!visits ? (
-            <p className="px-4 py-8 text-soft">Loading…</p>
+            failed ? null : <Loader text={date === today ? "Getting today's visits ready…" : 'Getting the visits ready…'} />
           ) : !visits.length ? (
             <p className="px-4 py-8 text-soft">{query ? 'No visits match that search.' : 'No visits on this day yet.'}</p>
           ) : null}
@@ -323,18 +349,18 @@ export default function Desk() {
                 ? `${a.bookedForName} has token ${a.tokenNumber}`
                 : `${a.bookedForName} is booked for ${formatDate(a.scheduledAt)}, ${formatTime(a.scheduledAt)}. Booking code ${a.bookingCode}`,
             });
-            void load();
+            refresh();
           }}
         />
       ) : null}
       {open?.kind === 'fee' ? (
         <FeeDialog
           visit={open.visit}
-          fee={doctor?.consultationFee ?? 0}
+          fee={doctor?.consultationFee}
           onClose={() => setOpen(null)}
           onSaved={() => {
             setOpen(null);
-            void load();
+            refresh();
           }}
         />
       ) : null}
@@ -344,7 +370,7 @@ export default function Desk() {
           onClose={() => setOpen(null)}
           onSaved={() => {
             setOpen(null);
-            void load();
+            refresh();
           }}
         />
       ) : null}
@@ -352,8 +378,10 @@ export default function Desk() {
   );
 }
 
-function FeeDialog({ visit, fee, onClose, onSaved }: { visit: Visit; fee: number; onClose: () => void; onSaved: () => void }) {
-  const [amount, setAmount] = useState(String(visit.feeAmount ?? fee));
+function FeeDialog({ visit, fee, onClose, onSaved }: { visit: Visit; fee?: number; onClose: () => void; onSaved: () => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const amount = typed ?? String(visit.feeAmount ?? fee ?? ''); // the fee may still be loading
+  const gone = visit.status === 'CANCELLED' || visit.status === 'NO_SHOW';
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const save = async (payment: { amount: number; method: string } | null) => {
@@ -367,10 +395,10 @@ function FeeDialog({ visit, fee, onClose, onSaved }: { visit: Visit; fee: number
     }
   };
   return (
-    <Dialog title={`Fee for ${visitName(visit)}`} onClose={onClose}>
+    <Dialog title={`Fee for ${visitName(visit)}`} askFirst={false} onClose={onClose}>
       <label>
         <span className="label">Amount in rupees</span>
-        <input className="field text-lg tabular-nums" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
+        <input className="field text-lg tabular-nums" inputMode="numeric" disabled={gone} value={amount} onChange={(e) => setTyped(e.target.value.replace(/\D/g, ''))} />
       </label>
       <p className="label mt-5">Paid by</p>
       <div className="grid grid-cols-3 gap-2">
@@ -379,7 +407,7 @@ function FeeDialog({ visit, fee, onClose, onSaved }: { visit: Visit; fee: number
             key={method}
             type="button"
             className={`btn h-11 ${visit.paymentMethod === method ? 'btn-primary' : 'btn-secondary'}`}
-            disabled={busy || amount === ''}
+            disabled={busy || gone || amount === ''}
             onClick={() => save({ amount: Number(amount), method })}
           >
             {label}
@@ -397,7 +425,8 @@ function FeeDialog({ visit, fee, onClose, onSaved }: { visit: Visit; fee: number
 }
 
 function VitalsDialog({ visit, onClose, onSaved }: { visit: Visit; onClose: () => void; onSaved: () => void }) {
-  const [value, setValue] = useState<Record<keyof Vitals, string>>(vitalsOf(visit));
+  // Only what was changed here is saved, so the doctor's own readings are not put back to older ones.
+  const [changed, setChanged] = useState<Partial<Record<keyof Vitals, string>>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
@@ -407,7 +436,7 @@ function VitalsDialog({ visit, onClose, onSaved }: { visit: Visit; onClose: () =
           e.preventDefault();
           setBusy(true);
           try {
-            await api(`/api/appointments/${visit.id}`, { method: 'PATCH', body: value });
+            await api(`/api/appointments/${visit.id}`, { method: 'PATCH', body: changed });
             onSaved();
           } catch (err) {
             setError(errorText(err));
@@ -415,7 +444,7 @@ function VitalsDialog({ visit, onClose, onSaved }: { visit: Visit; onClose: () =
           }
         }}
       >
-        <VitalsFields value={value} onChange={(k, v) => setValue({ ...value, [k]: v })} />
+        <VitalsFields value={{ ...vitalsOf(visit), ...changed }} onChange={(k, v) => setChanged({ ...changed, [k]: v })} />
         {error ? <p className="mt-4 text-sm text-bad">{error}</p> : null}
         <div className="mt-6 flex justify-end">
           <button className="btn btn-primary" disabled={busy}>

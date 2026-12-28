@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
-import { ApiError, handle, requireUser } from '@/lib/auth/session';
-import { clinicDate, clinicDayBounds } from '@/lib/clinic-time';
+import { ApiError, handle, readJson, requireUser } from '@/lib/auth/session';
+import { clinicDate, clinicDayBounds, isDate } from '@/lib/clinic-time';
 import { patientNameOf, RX_SELECT, thisMonth, wholeNumber } from '@/lib/chemist/server';
 import { allocate, type Batch } from '@/lib/chemist/medicine';
 
@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
   return handle('Chemist sales', async () => {
     await requireUser(req, 'CHEMIST');
     const date = req.nextUrl.searchParams.get('date') || clinicDate();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new ApiError('Choose a valid date.');
+    if (!isDate(date)) throw new ApiError('Choose a valid date.');
     const { dayStart, dayEnd } = clinicDayBounds(date);
     const bills = await prisma.sale.findMany({
       where: { createdAt: { gte: dayStart, lte: dayEnd } },
@@ -24,15 +24,17 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   return handle('Chemist sale', async () => {
     const user = await requireUser(req, 'CHEMIST');
-    const body = await req.json();
+    const body = await readJson(req);
     if (!['CASH', 'UPI', 'CARD'].includes(body.paymentMethod)) throw new ApiError('Choose how it was paid.');
     const rows: unknown[] = Array.isArray(body.lines) ? body.lines.slice(0, 40) : [];
     if (!rows.length) throw new ApiError('Tick at least one medicine.');
     const lines = rows.map((r) => {
       const l = (r ?? {}) as Record<string, unknown>;
-      return { itemId: String(l.itemId), medicineId: String(l.medicineId), quantity: wholeNumber(l.quantity, 'the quantity', 1, 5000) };
+      // itemId is empty for a medicine that is not on the prescription.
+      return { itemId: l.itemId ? String(l.itemId) : null, medicineId: String(l.medicineId), quantity: wholeNumber(l.quantity, 'the quantity', 1, 5000) };
     });
-    if (new Set(lines.map((l) => l.itemId)).size !== lines.length) throw new ApiError('A medicine is listed twice.');
+    const prescribedIds = lines.flatMap((l) => (l.itemId ? [l.itemId] : []));
+    if (new Set(prescribedIds).size !== prescribedIds.length) throw new ApiError('A medicine is listed twice.');
     const id = String(body.prescriptionId);
     const month = thisMonth();
 
@@ -50,15 +52,15 @@ export async function POST(req: NextRequest) {
         const medicines = await tx.medicine.findMany({ where: { id: { in: medicineIds } }, include: { batches: true } });
 
         const items = lines.flatMap((l) => {
-          const item = rx.items.find((i) => i.id === l.itemId);
+          const item = l.itemId ? rx.items.find((i) => i.id === l.itemId) : undefined;
           const medicine = medicines.find((m) => m.id === l.medicineId);
-          if (!item || !medicine) throw new ApiError('A medicine on this list no longer exists. Open the prescription again.', 409);
+          if (!medicine || (l.itemId && !item)) throw new ApiError('A medicine on this list no longer exists. Open the prescription again.', 409);
           const parts = allocate(medicine.batches as Batch[], l.quantity, month);
           if (!parts) throw new ApiError(`There is not enough ${medicine.name} in stock.`, 409);
           return parts.map((p) => {
             p.batch.quantity -= p.quantity; // two lines may use the same medicine
             return {
-              prescribedName: item.name,
+              prescribedName: item?.name ?? medicine.name,
               name: medicine.name,
               batchId: p.batch.id,
               batchNo: p.batch.batchNo,

@@ -1,12 +1,15 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import BookDialog from '@/components/staff/book-dialog';
 import Token from '@/components/token';
 import { StatusTag, VitalsLine, ageSex, visitName } from '@/components/staff/visit-bits';
 import { api, errorText } from '@/lib/api';
+import { useLatest } from '@/lib/hooks/use-latest';
 import { usePoll } from '@/lib/hooks/use-poll';
 import { clinicDate, formatDate, formatTime } from '@/lib/clinic-time';
 import type { Visit } from '@/lib/types/booking';
@@ -25,18 +28,19 @@ export default function Today() {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
-  const latest = useRef(0);
+  const latest = useLatest();
 
   const load = useCallback(async () => {
-    const turn = ++latest.current;
+    const newest = latest();
     try {
       const { appointments } = await api<{ appointments: Visit[] }>(`/api/appointments?date=${clinicDate()}`);
-      if (latest.current === turn) setVisits(appointments); // an older answer must not replace a newer one
+      if (!newest()) return; // an older answer must not replace a newer one
+      setVisits(appointments);
       setError(null);
     } catch (err) {
-      setError(errorText(err));
+      if (newest()) setError(errorText(err));
     }
-  }, []);
+  }, [latest]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state is set after the response
     void load();
@@ -57,7 +61,7 @@ export default function Today() {
       {error ? <p className="mt-4 text-bad">{error}</p> : null}
 
       {!visits ? (
-        <p className="mt-8 text-soft">{error ? '' : 'Loading…'}</p>
+        <p className="mt-8 text-soft">{error ? null : <Loader text="Getting today's visits ready…" />}</p>
       ) : (
         <>
           <section className="panel mt-6 flex flex-wrap items-center gap-x-6 gap-y-5 p-6">
@@ -102,13 +106,15 @@ export default function Today() {
 }
 
 function Group({ title, visits }: { title: string; visits: Visit[] }) {
-  if (!visits.length) return null;
+  // Kept on screen when empty: the list refreshes on a timer, and a group that
+  // appears or disappears would move everything below it.
   return (
     <section className="mt-8">
       <h2 className="mb-2 flex items-baseline gap-2 text-lg font-medium">
         {title} <span className="text-sm font-normal tabular-nums text-muted">{visits.length}</span>
       </h2>
-      <ul className="panel divide-y divide-line">
+      {!visits.length ? <p className="panel px-5 py-4 text-sm text-soft">None right now</p> : null}
+      <ul className={`panel stagger divide-y divide-line ${visits.length ? '' : 'hidden'}`}>
         {visits.map((v) => (
           <li key={v.id} className="flex items-center transition-colors duration-150 hover:bg-raised/60">
             <Link href={`/doctor/visits/${v.id}`} className="flex min-h-16 min-w-0 flex-1 items-center gap-4 px-5 py-3">

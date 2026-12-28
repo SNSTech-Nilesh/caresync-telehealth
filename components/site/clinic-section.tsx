@@ -1,7 +1,9 @@
 import { mapsUrl, weeklyHours } from '@/lib/hours';
 import type { DoctorProfileView } from '@/lib/types/booking';
+import type { DoctorPicture } from '@/lib/types/doctor-page';
+import ClinicPhotos from '@/components/site/clinic-photos';
 
-export default function ClinicSection({ doctor }: { doctor: DoctorProfileView }) {
+export default function ClinicSection({ doctor, photos }: { doctor: DoctorProfileView; photos: DoctorPicture[] }) {
   return (
     <section id="clinic" className="bg-wall">
       <div className="mx-auto grid max-w-6xl gap-10 px-6 py-20 lg:grid-cols-[1fr_1.3fr] lg:gap-16 lg:py-28">
@@ -37,6 +39,11 @@ export default function ClinicSection({ doctor }: { doctor: DoctorProfileView })
           className="h-80 w-full rounded-[20px] border border-ink/15 bg-raised lg:h-full lg:min-h-[420px]"
         />
       </div>
+      {photos.length ? (
+        <div className="mx-auto max-w-6xl px-6 pb-20 lg:pb-28">
+          <ClinicPhotos photos={photos.slice(0, 5)} />
+        </div>
+      ) : null}
     </section>
   );
 }

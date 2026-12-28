@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { SignJWT, jwtVerify } from 'jose';
 import { connection, NextResponse, type NextRequest } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
@@ -79,6 +80,18 @@ export async function requireDoctor(req: NextRequest) {
   return { user, doctor: user.doctorProfile };
 }
 
+/** The JSON object a request carries. Anything else is refused here, so route code can read its fields safely. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- every field is checked by the route that uses it
+export async function readJson(req: Request): Promise<Record<string, any>> {
+  let body: unknown;
+  try {
+    // The database cannot store zero characters or half of a two-part character.
+    body = JSON.parse(await req.text(), (_, v) => (typeof v === 'string' ? v.replaceAll('\0', '').toWellFormed() : v));
+  } catch {}
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new ApiError('The request could not be read.');
+  return body;
+}
+
 /** Runs a route body and maps known errors to readable responses, hiding everything else. */
 export async function handle(label: string, body: () => Promise<Response>): Promise<Response> {
   await connection(); // API answers are always live, never prerendered at build time
@@ -92,7 +105,13 @@ export async function handle(label: string, body: () => Promise<Response>): Prom
     if (err instanceof Error && typeof status === 'number' && status < 500) {
       return NextResponse.json({ error: err.message }, { status });
     }
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      return NextResponse.json({ error: 'This was just saved by someone else. Refresh and try again.' }, { status: 409 });
+    }
     console.error(`[${label}]`, err);
+    if (err instanceof Prisma.PrismaClientValidationError || (err instanceof Error && /invalid byte sequence/i.test(err.message))) {
+      return NextResponse.json({ error: 'The request could not be read.' }, { status: 400 });
+    }
     return NextResponse.json({ error: 'Something went wrong. Please try again.' }, { status: 500 });
   }
 }

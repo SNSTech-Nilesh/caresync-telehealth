@@ -1,5 +1,8 @@
 'use client';
 
+import Loader from '@/components/loader';
+import PublicProfile from '@/components/doctor/public-profile';
+
 import { useEffect, useState } from 'react';
 import { api, errorText } from '@/lib/api';
 import type { DoctorProfileView } from '@/lib/types/booking';
@@ -46,9 +49,10 @@ export default function DoctorProfile() {
     <div className="max-w-3xl">
       <h1 className="text-[28px] font-medium leading-9">Profile</h1>
       {!form ? (
-        <p className={`mt-6 ${note?.bad ? 'text-bad' : 'text-soft'}`}>{note?.text ?? 'Loading…'}</p>
+        note ? <p className={`mt-6 ${note.bad ? 'text-bad' : 'text-soft'}`}>{note.text}</p> : <Loader text="Loading your profile…" />
       ) : (
-        <form onSubmit={save} className="mt-6 space-y-6">
+        <form onSubmit={save} onChange={() => setNote(null)} className="mt-6">
+          <fieldset disabled={busy} className="space-y-6">
           <section className="panel p-6">
             <h2 className="text-lg font-medium">Prescription letterhead</h2>
             <p className="text-sm text-soft">Printed at the top of every prescription. The name and address also appear on the patient website.</p>
@@ -99,8 +103,10 @@ export default function DoctorProfile() {
               {note?.text}
             </span>
           </div>
+          </fieldset>
         </form>
       )}
+      {form ? <PublicProfile /> : null}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { verifyFirebasePhone } from '@/lib/auth/verify-request';
-import { withSession } from '@/lib/auth/session';
+import { readJson, withSession } from '@/lib/auth/session';
 import { toAuthPayload } from '@/lib/auth/user-payload';
 
 /**
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Your sign-in session is invalid. Please try again.' }, { status: 401 });
     }
 
-    const { role = 'PATIENT' } = await req.json().catch(() => ({}));
+    const { role = 'PATIENT' } = await readJson(req).catch(() => ({}) as Record<string, unknown>);
     if (role !== 'PATIENT' && role !== 'DOCTOR' && role !== 'RECEPTIONIST' && role !== 'CHEMIST') {
       return NextResponse.json({ error: 'Invalid account type' }, { status: 400 });
     }
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return await withSession(NextResponse.json({ success: true, user: await toAuthPayload(user) }), user.id);
+    return await withSession(NextResponse.json({ success: true, user: toAuthPayload(user) }), user.id);
   } catch (error) {
     console.error('[Auth Session Error]:', error);
     return NextResponse.json({ error: 'Failed to sign in' }, { status: 500 });

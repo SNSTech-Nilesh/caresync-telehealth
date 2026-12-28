@@ -14,7 +14,7 @@ export default function DayBar({ date, onChange, title }: { date: string; onChan
         </button>
       </div>
       <h1 className="mr-auto text-[28px] font-medium leading-9">{title ?? formatDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
-      {date !== today && !title ? (
+      {date !== today || title ? (
         <button type="button" className="btn btn-quiet" onClick={() => onChange(today)}>
           Back to today
         </button>

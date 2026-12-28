@@ -59,6 +59,14 @@ body {
     @apply bg-accent text-white hover:bg-accent-deep;
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), inset 0 -2px 0 rgb(0 0 0 / 0.22), 0 1px 2px rgb(23 32 28 / 0.2);
   }
+  /* The one bright button on the evening street: solid, raised, and never tinted by what is behind it. */
+  .btn-lit {
+    background: #ffb627;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 -4px 0 rgb(150 84 0 / 0.55), 0 10px 28px rgb(8 12 28 / 0.5);
+  }
+  .btn-lit:hover {
+    background: #ffc956;
+  }
   .btn-secondary {
     @apply bg-card text-ink hover:bg-raised;
     box-shadow: inset 0 0 0 1px rgb(23 32 28 / 0.16), inset 0 -2px 0 rgb(23 32 28 / 0.08), 0 1px 2px rgb(23 32 28 / 0.06);
@@ -194,5 +202,38 @@ body {
   ::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Lists and groups enter one after another, a few hundredths of a second apart. */
+.stagger > * {
+  animation: rise 360ms var(--ease-ui) both;
+}
+.stagger > :nth-child(2) { animation-delay: 40ms; }
+.stagger > :nth-child(3) { animation-delay: 80ms; }
+.stagger > :nth-child(4) { animation-delay: 120ms; }
+.stagger > :nth-child(5) { animation-delay: 160ms; }
+.stagger > :nth-child(n + 6) { animation-delay: 200ms; }
+
+/* Buttons respond to a press. */
+.btn {
+  transition: transform 120ms var(--ease-ui), background-color 150ms, border-color 150ms, color 150ms;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Evening sky behind the clinic street, shown until the 3D scene is ready. */
+.dusk {
+  background: linear-gradient(#24406d, #6d709a 45%, #c79a94 68%, #3a3440 80%, #1f1d29);
+}
+/* Darkens the sky just enough for white words. */
+.dusk-shade {
+  background: linear-gradient(rgb(14 24 48 / 0.55), rgb(14 24 48 / 0.35) 34%, transparent 52%);
+}
+@media (min-width: 64rem) {
+  .dusk-shade {
+    background: linear-gradient(90deg, rgb(14 24 48 / 0.62), rgb(14 24 48 / 0.42) 30%, transparent 50%);
+    mask-image: linear-gradient(#000 45%, transparent 80%);
   }
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { findOrCreatePatient, getDoctorAvailableSlots, BookingError } from '@/lib/services/booking-service';
 import { requestWithLink } from '@/lib/services/payment-service';
-import { handle } from '@/lib/auth/session';
+import { handle, readJson } from '@/lib/auth/session';
 import { toIndianE164 } from '@/lib/auth/phone';
 import { sameSecret } from '@/lib/payments/razorpay';
 import { clinicDate } from '@/lib/clinic-time';
@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
     if (!sameSecret(req.headers.get('x-vapi-secret'), process.env.VAPI_SERVER_SECRET?.trim())) {
       return NextResponse.json({ error: 'Not allowed.' }, { status: 401 });
     }
-    const { message } = await req.json();
+    const { message } = await readJson(req);
     const call = message?.type === 'tool-calls' ? message.toolCalls?.[0] : null;
     if (!call) return NextResponse.json({ received: true });
 

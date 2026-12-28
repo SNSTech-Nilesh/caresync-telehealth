@@ -31,10 +31,13 @@ function Viewer({ request, onClose }: { request: PdfRequest; onClose: () => void
 
   const load = useCallback(async () => {
     try {
+      // The viewer loads while the server makes the PDF, not after it.
+      const viewer = import('pdfjs-dist/legacy/build/pdf.mjs');
+      viewer.catch(() => {}); // reported where it is awaited
       const url = typeof request.url === 'string' ? request.url : await request.url();
       const file = await fetchPdf(url);
       setBlob(file);
-      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+      const pdfjs = await viewer;
       pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
       const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
       for (let n = 1; n <= doc.numPages; n++) {

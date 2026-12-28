@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ApiError, requireDoctor } from '@/lib/auth/session';
+import { ApiError, readJson, requireDoctor } from '@/lib/auth/session';
 import { prisma } from '@/lib/db/prisma';
 import { summarizeMeetConversation } from '@/lib/ai/meet-summarizer';
 import { fetchGoogleMeetTranscript } from '@/lib/services/gmeet-service';
@@ -25,6 +25,10 @@ export async function POST(
       return NextResponse.json({ error: 'Appointment not found.' }, { status: 404 });
     }
 
+    if (appointment.status === 'CANCELLED' || appointment.status === 'NO_SHOW') {
+      throw new ApiError('This visit was cancelled or missed, so it cannot be summarised.');
+    }
+
     let transcript = '';
     let audioBuffer: Buffer | undefined;
     let mimeType = 'audio/webm';
@@ -48,7 +52,7 @@ export async function POST(
         mimeType = audioFile.type || 'audio/webm';
       }
     } else {
-      const body = await req.json();
+      const body = await readJson(req);
       transcript = typeof body.transcript === 'string' ? body.transcript : '';
       saveAndComplete = Boolean(body.saveAndComplete);
       fetchFromMeet = Boolean(body.fetchFromMeet);
@@ -86,17 +90,12 @@ export async function POST(
     let whatsappNotified = false;
 
     if (saveAndComplete) {
-      updatedAppointment = await prisma.appointment.update({
-        where: { id },
-        data: {
-          doctorNotes: result.summary,
-          status: 'COMPLETED',
-        },
-        include: {
-          patient: true,
-          doctor: true,
-        },
+      const { count } = await prisma.appointment.updateMany({
+        where: { id, status: { notIn: ['CANCELLED', 'NO_SHOW'] } },
+        data: { doctorNotes: result.summary, status: 'COMPLETED' },
       });
+      if (!count) throw new ApiError('This visit was cancelled or missed, so it cannot be completed.', 409);
+      updatedAppointment = await prisma.appointment.findUniqueOrThrow({ where: { id }, include: { patient: true, doctor: true } });
       whatsappNotified = await notifyWhatsAppPatientSummary(updatedAppointment);
     }
 

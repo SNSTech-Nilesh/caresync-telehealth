@@ -34,7 +34,12 @@ export default function SiteHeader() {
               Go to work screen
             </Link>
           ) : null}
-          {loading ? null : user ? (
+          {/* While the session loads, hold the slot so the links do not jump when it fills. */}
+          {loading ? (
+            <span className="btn btn-quiet invisible" aria-hidden="true">
+              Sign in
+            </span>
+          ) : user ? (
             <button type="button" className="btn btn-quiet" onClick={logout}>
               Sign out
             </button>
@@ -43,7 +48,7 @@ export default function SiteHeader() {
               Sign in
             </button>
           )}
-          <Link href="/#book" className={`btn btn-primary ml-2 ${user ? 'max-sm:hidden' : ''}`}>
+          <Link href="/#book" className={`btn btn-primary ml-2 max-[359px]:ml-0 ${user ? 'max-sm:hidden' : ''}`}>
             Book a visit
           </Link>
         </nav>

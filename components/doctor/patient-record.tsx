@@ -1,5 +1,7 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { HistoryEntry } from '@/components/doctor/history';
@@ -26,7 +28,7 @@ export default function PatientRecord({ id }: { id: string }) {
   }, [id]);
 
   if (error) return <p className="text-bad">{error}</p>;
-  if (!data) return <p className="text-soft">Loading…</p>;
+  if (!data) return <Loader text="Opening the patient record…" />;
 
   // One mobile number can cover a family. Each person keeps a separate record.
   const nameOf = (v: Visit<unknown>) => v.bookedForName || data.patient.name;

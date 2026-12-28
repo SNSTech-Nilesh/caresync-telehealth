@@ -16,6 +16,7 @@
 # next.js
 /.next/
 /.next.nosync/
+/.next.test.nosync/
 /out/
 
 # production

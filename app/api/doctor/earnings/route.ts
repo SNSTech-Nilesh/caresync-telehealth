@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { ApiError, handle, requireDoctor } from '@/lib/auth/session';
-import { clinicDate, clinicInstant } from '@/lib/clinic-time';
+import { clinicDate, clinicInstant, isDate } from '@/lib/clinic-time';
 
 const nextMonth = (m: string) => {
   const [y, n] = m.split('-').map(Number);
@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   return handle('Earnings GET', async () => {
     const { doctor } = await requireDoctor(req);
     const month = req.nextUrl.searchParams.get('month') ?? clinicDate().slice(0, 7);
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new ApiError('Choose a valid month.');
+    if (!isDate(`${month}-01`)) throw new ApiError('Choose a valid month.');
 
     const from = clinicInstant(`${month}-01`);
     const to = clinicInstant(`${nextMonth(month)}-01`);

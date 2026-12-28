@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
-import { ApiError, handle, requireUser } from '@/lib/auth/session';
+import { ApiError, handle, readJson, requireUser } from '@/lib/auth/session';
 import { leadDoctorId } from '@/lib/services/leads';
 import { closeLinks } from '@/lib/services/payment-service';
 
@@ -11,7 +11,7 @@ export async function PATCH(req: NextRequest, { params }: Ctx) {
   return handle('Lead PATCH', async () => {
     const user = await requireUser(req, 'RECEPTIONIST', 'DOCTOR');
     const { id } = await params;
-    const { outcome, note } = await req.json();
+    const { outcome, note } = await readJson(req);
     if (!['CALL_LATER', 'NOT_INTERESTED', 'NEW'].includes(outcome)) throw new ApiError('Choose how the call went.');
     const mine = { id, doctorId: await leadDoctorId(user), status: 'OPEN' };
     const now = new Date();

@@ -1,9 +1,12 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import { useCallback, useEffect, useState } from 'react';
 import Token from '@/components/token';
 import { rxNumber } from '@/lib/prescription/frequency';
 import { api, errorText, openPdf } from '@/lib/api';
+import { useLatest } from '@/lib/hooks/use-latest';
 import { usePoll } from '@/lib/hooks/use-poll';
 import { formatDate, formatTime } from '@/lib/clinic-time';
 import { refundable, REFUND_HOURS } from '@/lib/payments/rules';
@@ -21,18 +24,23 @@ function refundText(v: Visit) {
 
 const ENDED: Record<string, string> = { COMPLETED: 'Seen', CANCELLED: 'Cancelled', NO_SHOW: 'Missed' };
 
-export default function MyVisits({ doctor, version, onChanged }: { doctor: DoctorProfileView; version: number; onChanged: () => void }) {
+export default function MyVisits({ doctor, version, onChanged, onVisits }: { doctor: DoctorProfileView; version: number; onChanged: () => void; onVisits: (visits: Visit[]) => void }) {
   const [visits, setVisits] = useState<Visit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const latest = useLatest();
   const load = useCallback(async () => {
+    const newest = latest();
     try {
-      setVisits((await api<{ appointments: Visit[] }>('/api/appointments')).appointments);
+      const { appointments } = await api<{ appointments: Visit[] }>('/api/appointments');
+      if (!newest()) return;
+      setVisits(appointments);
+      onVisits(appointments);
       setError(null);
     } catch (err) {
-      setError(errorText(err));
+      if (newest()) setError(errorText(err));
     }
-  }, []);
+  }, [latest, onVisits]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state is set after the response
     void load();
@@ -65,7 +73,7 @@ export default function MyVisits({ doctor, version, onChanged }: { doctor: Docto
         <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em]">My visits</h2>
         {error ? <p className="mt-4 text-bad">{error}</p> : null}
         {!visits ? (
-          <p className="mt-4 text-soft">{error ? '' : 'Loading…'}</p>
+          error ? null : <Loader text="Getting your visits ready…" />
         ) : !visits.length ? (
           <p className="mt-4 text-soft">Your visits and prescriptions will appear here after you book.</p>
         ) : (
@@ -75,7 +83,7 @@ export default function MyVisits({ doctor, version, onChanged }: { doctor: Docto
                 {upcoming.map((v) => (
                   <li key={v.id} className="panel flex flex-wrap items-center gap-x-6 gap-y-4 p-5">
                     {v.tokenNumber ? <Token n={v.tokenNumber} size="lg" /> : null}
-                    <div className="min-w-56 flex-1">
+                    <div className="min-w-0 flex-1 break-words">
                       <p className="text-lg font-medium leading-7">
                         {formatDate(v.scheduledAt, { weekday: 'long', day: 'numeric', month: 'long' })}, {formatTime(v.scheduledAt)}
                       </p>
@@ -83,6 +91,9 @@ export default function MyVisits({ doctor, version, onChanged }: { doctor: Docto
                         {v.bookedForName}, {v.appointmentType === 'ONLINE' ? 'video call' : 'at the clinic'}
                         {v.status === 'SCHEDULED' && v.appointmentType === 'OFFLINE' ? `, booking code ${v.bookingCode}` : ''}
                       </p>
+                      {v.appointmentType === 'OFFLINE' && doctor.consultationFee > 0 ? (
+                        <p className="mt-1 text-soft">{v.paidAt ? `${rupees(v.feeAmount ?? 0)} paid` : `Pay ${rupees(doctor.consultationFee)} at the clinic`}</p>
+                      ) : null}
                       {v.status === 'CHECKED_IN' ? (
                         <p className="mt-1 font-medium text-accent">
                           {v.patientsAhead === 0 ? 'You are next' : `${v.patientsAhead} ahead of you`}
@@ -116,7 +127,7 @@ export default function MyVisits({ doctor, version, onChanged }: { doctor: Docto
                   {past.map((v) => (
                     <li key={v.id} className="flex min-h-16 flex-wrap items-center gap-x-6 gap-y-2 py-3">
                       <span className="w-28 tabular-nums">{formatDate(v.scheduledAt)}</span>
-                      <span className="min-w-40 flex-1 text-soft">
+                      <span className="min-w-0 flex-1 break-words text-soft">
                         {v.bookedForName}
                         {v.chiefComplaint ? `, ${v.chiefComplaint}` : ''}
                       </span>

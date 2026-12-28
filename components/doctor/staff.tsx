@@ -1,5 +1,7 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import { useCallback, useEffect, useState } from 'react';
 import Segmented from '@/components/segmented';
 import { mobile } from '@/components/staff/visit-bits';
@@ -87,11 +89,11 @@ export default function Staff() {
         <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <label>
             <span className="label">Name</span>
-            <input className="field" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+            <input className="field" required disabled={busy} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label>
             <span className="label">Mobile number</span>
-            <input className="field tabular-nums" type="tel" required value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <input className="field tabular-nums" type="tel" required disabled={busy} value={phone} onChange={(e) => setPhone(e.target.value)} />
           </label>
           <button className="btn btn-primary h-10" disabled={busy}>
             Add
@@ -104,7 +106,7 @@ export default function Staff() {
 
       <h2 className="mb-2 mt-8 text-lg font-medium">Staff access</h2>
       {!staff ? (
-        <p className="text-soft">{note?.bad ? '' : 'Loading…'}</p>
+        note?.bad ? null : <Loader text="Loading staff…" />
       ) : !staff.length ? (
         <p className="text-soft">No staff yet.</p>
       ) : (

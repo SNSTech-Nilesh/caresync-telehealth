@@ -1,5 +1,7 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -10,6 +12,8 @@ import { queueOrder } from '@/components/doctor/today';
 import Token from '@/components/token';
 import { StatusTag, VitalsFields, VitalsLine, ageSex, mobile, visitName, vitalsOf } from '@/components/staff/visit-bits';
 import { api, errorText, openPdf, printPdf } from '@/lib/api';
+import { medicineKey } from '@/lib/chemist/medicine';
+import { getStoredUser } from '@/lib/hooks/use-auth';
 import { addDays, clinicDate, formatDate, formatTime } from '@/lib/clinic-time';
 import { parseDoses, rxNumber } from '@/lib/prescription/frequency';
 import type { Medicine, PrescriptionFull, Visit, Vitals } from '@/lib/types/booking';
@@ -53,31 +57,69 @@ function toSheet(v: Visit<PrescriptionFull>): Sheet {
   };
 }
 
+type VitalEdits = Partial<Record<keyof Vitals, string>>;
+interface Unsaved {
+  sheet: Sheet;
+  notes: string;
+  vitals: VitalEdits;
+  /** The visit as it was when the writing began. */
+  from: string;
+}
+/** Writing that has not been saved, kept while the doctor looks at another page or signs in again. Never stored on disk. */
+const unsaved = new Map<string, Unsaved>();
+const unsavedKey = (visitId: string) => `${getStoredUser()?.id}|${visitId}`;
+const fingerprint = (v: Visit<PrescriptionFull>) => JSON.stringify([v.prescription, v.doctorNotes ?? null]);
+
 export default function VisitScreen({ id }: { id: string }) {
   const router = useRouter();
   const [data, setData] = useState<Data | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [notes, setNotes] = useState('');
-  const [vitals, setVitals] = useState<Record<keyof Vitals, string> | null>(null);
+  const [vitalEdits, setVitalEdits] = useState<VitalEdits>({});
   const [editVitals, setEditVitals] = useState(false);
   const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [next, setNext] = useState<Visit | null | undefined>(undefined);
   const [revising, setRevising] = useState(false);
   const dirty = useRef(false);
+  const closed = useRef(false);
 
   const load = useCallback(async () => {
     const d = await api<Data>(`/api/appointments/${id}`);
     setData(d);
     setSheet(toSheet(d.visit));
     setNotes(d.visit.doctorNotes ?? '');
-    setVitals(vitalsOf(d.visit));
+    setVitalEdits({});
     dirty.current = false;
+    return d.visit;
   }, [id]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state is set after the response
-    load().catch((err) => setMessage({ text: errorText(err), bad: true }));
-  }, [load]);
+    load()
+      .then((visit) => {
+        setNext(undefined);
+        const kept = unsaved.get(unsavedKey(id));
+        const open = visit.status !== 'CANCELLED' && visit.status !== 'NO_SHOW';
+        if (!kept || !open || kept.from !== fingerprint(visit)) {
+          unsaved.delete(unsavedKey(id));
+          setRevising(false);
+          setMessage(kept ? { text: 'This visit was changed somewhere else, so your unsaved changes were not kept.', bad: true } : null);
+          return;
+        }
+        setSheet(kept.sheet);
+        setNotes(kept.notes);
+        setVitalEdits(kept.vitals);
+        setRevising(visit.prescription?.status === 'ISSUED');
+        dirty.current = true;
+        setMessage({ text: 'Your unsaved changes are back. Save or send them when you are ready.' });
+      })
+      .catch((err) => setMessage({ text: errorText(err), bad: true }));
+  }, [load, id]);
+
+  // Following a link keeps what was typed.
+  useEffect(() => {
+    if (data && sheet && dirty.current) unsaved.set(unsavedKey(id), { sheet, notes, vitals: vitalEdits, from: fingerprint(data.visit) });
+  }, [data, sheet, notes, vitalEdits, id]);
 
   // Unsaved writing is easy to lose by closing the tab mid-visit.
   useEffect(() => {
@@ -88,23 +130,38 @@ export default function VisitScreen({ id }: { id: string }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
 
-  if (!data || !sheet || !vitals) {
-    return <p className={message?.bad ? 'text-bad' : 'text-soft'}>{message?.text ?? 'Loading…'}</p>;
+  const gone = data?.visit.status === 'CANCELLED' || data?.visit.status === 'NO_SHOW';
+  const locked = (data?.visit.prescription?.status === 'ISSUED' && !revising) || gone;
+  useEffect(() => {
+    closed.current = locked;
+  }, [locked]);
+
+  if (!data || !sheet) {
+    return message ? <p className={message.bad ? 'text-bad' : 'text-soft'}>{message.text}</p> : <Loader text="Opening the visit…" />;
   }
 
   const { visit, history } = data;
   const rx = visit.prescription;
   const sent = rx?.status === 'ISSUED';
-  const locked = (sent && !revising) || visit.status === 'CANCELLED' || visit.status === 'NO_SHOW';
-  const edit = (patch: Partial<Sheet>) => {
+  const vitals = { ...vitalsOf(visit), ...vitalEdits };
+  const saved = () => {
+    dirty.current = false;
+    unsaved.delete(unsavedKey(id));
+  };
+  const touch = () => {
     dirty.current = true;
-    setSheet({ ...sheet, ...patch });
+    setMessage((m) => (m?.bad ? m : null)); // "Draft saved" is no longer true
+  };
+  const edit = (patch: Partial<Sheet>) => {
+    touch();
+    setSheet((s) => ({ ...s!, ...patch }));
   };
   const editRow = (key: number, patch: Partial<Medicine>) => edit({ items: sheet.items.map((m) => (m.key === key ? { ...m, ...patch } : m)) });
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setMessage(null);
+    setNext(undefined);
     try {
       await fn();
     } catch (err) {
@@ -113,14 +170,16 @@ export default function VisitScreen({ id }: { id: string }) {
       setBusy(false);
     }
   };
+  // Only the vitals changed here, so newer ones from reception are kept.
+  const details = { ...vitalEdits, doctorNotes: notes };
   const save = async (issue: boolean) => {
     // Vitals and notes first: the printed sheet includes the vitals.
-    await api(`/api/appointments/${id}`, { method: 'PATCH', body: { ...vitals, doctorNotes: notes } });
+    await api(`/api/appointments/${id}`, { method: 'PATCH', body: details });
     const { prescription } = await api<{ prescription: { id: string } }>(`/api/appointments/${id}/prescription`, {
       method: 'PUT',
       body: { ...sheet, issue },
     });
-    dirty.current = false;
+    saved();
     return prescription.id;
   };
   const findNext = async () => {
@@ -140,9 +199,14 @@ export default function VisitScreen({ id }: { id: string }) {
       url: async () => {
         // A sent prescription opens as it was sent; a draft is saved first so the preview matches the screen.
         if (sent) return `/api/prescriptions/${rx!.id}/pdf`;
-        const rxId = await save(false);
-        await load();
-        return `/api/prescriptions/${rxId}/pdf`;
+        setBusy(true);
+        try {
+          const rxId = await save(false);
+          await load();
+          return `/api/prescriptions/${rxId}/pdf`;
+        } finally {
+          setBusy(false);
+        }
       },
     });
   const send = () =>
@@ -157,8 +221,8 @@ export default function VisitScreen({ id }: { id: string }) {
   const finishWithout = () =>
     run(async () => {
       if (!confirm('Finish this visit without a prescription?')) return;
-      await api(`/api/appointments/${id}`, { method: 'PATCH', body: { ...vitals, doctorNotes: notes, status: 'COMPLETED' } });
-      dirty.current = false;
+      await api(`/api/appointments/${id}`, { method: 'PATCH', body: { ...details, status: 'COMPLETED' } });
+      saved();
       router.push('/doctor/dashboard');
     });
 
@@ -223,15 +287,15 @@ export default function VisitScreen({ id }: { id: string }) {
               )}
             </div>
             {editVitals && !locked ? (
-              <div className="mt-3">
+              <fieldset disabled={busy} className="mt-3">
                 <VitalsFields
                   value={vitals}
                   onChange={(k, v) => {
-                    dirty.current = true;
-                    setVitals({ ...vitals, [k]: v });
+                    touch();
+                    setVitalEdits({ ...vitalEdits, [k]: v });
                   }}
                 />
-              </div>
+              </fieldset>
             ) : Object.values(vitals).some(Boolean) ? (
               <div className="mt-1">
                 <VitalsLine v={vitals} />
@@ -241,7 +305,7 @@ export default function VisitScreen({ id }: { id: string }) {
             )}
           </div>
 
-          <fieldset disabled={locked} className="space-y-5 p-6">
+          <fieldset disabled={locked || busy} className="space-y-5 p-6">
             <Line label="Complaints">
               <textarea className="field" rows={2} value={sheet.complaints} onChange={(e) => edit({ complaints: e.target.value })} />
             </Line>
@@ -306,7 +370,11 @@ export default function VisitScreen({ id }: { id: string }) {
                   <span className="mr-auto text-sm text-soft">
                     {rxNumber(rx!.number)}, sent {formatDate(rx!.issuedAt!)}, {formatTime(rx!.issuedAt!)}
                   </span>
-                  <button type="button" className="btn btn-secondary" onClick={() => setRevising(true)}>
+                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
+                    setRevising(true);
+                    setMessage(null);
+                    setNext(undefined);
+                  }}>
                     Change
                   </button>
                   <button type="button" className="btn btn-secondary" onClick={preview}>
@@ -327,10 +395,15 @@ export default function VisitScreen({ id }: { id: string }) {
                     <button
                       type="button"
                       className="btn btn-secondary"
+                      disabled={busy}
                       onClick={() => {
                         setRevising(false);
                         setSheet(toSheet(visit));
-                        dirty.current = false;
+                        setNotes(visit.doctorNotes ?? '');
+                        setVitalEdits({});
+                        setEditVitals(false);
+                        setMessage(null);
+                        saved();
                       }}
                     >
                       Discard changes
@@ -368,9 +441,9 @@ export default function VisitScreen({ id }: { id: string }) {
               rows={5}
               aria-label="Notes"
               value={notes}
-              disabled={locked}
+              disabled={locked || busy}
               onChange={(e) => {
-                dirty.current = true;
+                touch();
                 setNotes(e.target.value);
               }}
             />
@@ -378,7 +451,8 @@ export default function VisitScreen({ id }: { id: string }) {
               <MeetSummary
                 visitId={id}
                 onSummary={(text) => {
-                  dirty.current = true;
+                  if (closed.current) return; // it was sent while the call was being summarised
+                  touch();
                   setNotes((n) => (n.trim() ? `${n.trim()}\n\n${text}` : text));
                 }}
               />
@@ -393,7 +467,11 @@ export default function VisitScreen({ id }: { id: string }) {
                     <HistoryEntry
                       v={v}
                       onRepeat={
-                        locked ? undefined : (items) => edit({ items: [...sheet.items.filter((m) => m.name.trim()), ...items.map(row)] })
+                        locked ? undefined : (items) => {
+                              const have = new Set(sheet.items.map((m) => medicineKey(m.name)));
+                              const fresh = items.filter((m) => !have.has(medicineKey(m.name)));
+                              if (fresh.length) edit({ items: [...sheet.items.filter((m) => m.name.trim()), ...fresh.map(row)] });
+                            }
                       }
                     />
                   </div>
