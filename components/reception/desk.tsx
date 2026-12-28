@@ -1,0 +1,428 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import BookDialog from '@/components/staff/book-dialog';
+import Dialog from '@/components/dialog';
+import Token from '@/components/token';
+import { StatusTag, VitalsFields, VitalsLine, ageSex, mobile, visitName, vitalsOf } from '@/components/staff/visit-bits';
+import { api, errorText, printPdf } from '@/lib/api';
+import { usePoll } from '@/lib/hooks/use-poll';
+import { addDays, clinicDate, formatDate, formatTime } from '@/lib/clinic-time';
+import { rxNumber } from '@/lib/prescription/frequency';
+import type { DoctorProfileView, Visit, Vitals } from '@/lib/types/booking';
+
+type Open =
+  | { kind: 'book'; freed?: { iso: string; type: 'OFFLINE' | 'ONLINE' } }
+  | { kind: 'fee'; visit: Visit }
+  | { kind: 'vitals'; visit: Visit }
+  | null;
+
+const DESK_METHOD = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' } as const;
+const METHOD = { ...DESK_METHOD, RAZORPAY: 'online' } as const;
+
+export default function Desk() {
+  const today = clinicDate();
+  const [date, setDate] = useState(today);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [visits, setVisits] = useState<Visit[] | null>(null);
+  const [doctor, setDoctor] = useState<DoctorProfileView | null>(null);
+  const [open, setOpen] = useState<Open>(null);
+  const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const latest = useRef(0);
+
+  useEffect(() => {
+    const id = setTimeout(() => setQuery(search.trim()), 250);
+    return () => clearTimeout(id);
+  }, [search]);
+
+  const load = useCallback(async () => {
+    const url = query ? `/api/appointments?q=${encodeURIComponent(query)}` : `/api/appointments?date=${date}`;
+    const turn = ++latest.current;
+    try {
+      const { appointments } = await api<{ appointments: Visit[] }>(url);
+      if (latest.current === turn) setVisits(appointments); // an older answer must not replace a newer one
+    } catch (err) {
+      setNote({ text: errorText(err), bad: true });
+    }
+  }, [date, query]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state is set after the response
+    void load();
+  }, [load]);
+  usePoll(load, 15_000);
+
+  useEffect(() => {
+    api<{ profile: DoctorProfileView }>('/api/doctor/profile')
+      .then((r) => setDoctor(r.profile))
+      .catch(() => {});
+  }, []);
+
+  /** Runs one desk action, then refreshes the list. */
+  const act = async (id: string, fn: () => Promise<string | void>) => {
+    setBusy(id);
+    setNote(null);
+    try {
+      const text = await fn();
+      if (text) setNote({ text });
+    } catch (err) {
+      setNote({ text: errorText(err), bad: true });
+    } finally {
+      setBusy(null);
+      void load();
+    }
+  };
+
+  const checkIn = (v: Visit) =>
+    act(v.id, async () => {
+      const r = await api<{ appointment: { tokenNumber: number } }>('/api/appointments/check-in', { body: { appointmentId: v.id } });
+      return `${visitName(v)} has token ${r.appointment.tokenNumber}`;
+    });
+  const setStatus = (v: Visit, status: 'NO_SHOW' | 'CANCELLED') =>
+    act(v.id, async () => {
+      const money = v.paymentMethod === 'RAZORPAY' ? ` The ₹${v.feeAmount?.toLocaleString('en-IN')} paid online goes back to them.` : '';
+      if (status === 'CANCELLED' && !confirm(`Cancel ${visitName(v)}’s visit?${money}`)) return;
+      await api(`/api/appointments/${v.id}`, { method: 'PATCH', body: { status } });
+      if (status === 'NO_SHOW') setOpen({ kind: 'book', freed: { iso: v.scheduledAt, type: v.appointmentType } });
+    });
+  const print = (v: Visit, copy?: 'medicines') =>
+    act(v.id, async () => {
+      const id = v.prescription!.id;
+      await printPdf(`/api/prescriptions/${id}/pdf${copy ? '?copy=medicines' : ''}`);
+      await api(`/api/prescriptions/${id}/printed`, { body: { copy: copy ?? 'full' } });
+    });
+  const pause = (key: 'isOnlineEnabled' | 'isOfflineEnabled') =>
+    act('pause', async () => {
+      const r = await api<{ profile: DoctorProfileView }>('/api/doctor/profile', { method: 'PATCH', body: { [key]: !doctor![key] } });
+      setDoctor(r.profile);
+    });
+
+  // Waiting patients in token order, then bookings by time, then finished visits.
+  const rows = useMemo(() => {
+    if (!visits || query) return visits;
+    const rank = (v: Visit) => (v.status === 'CHECKED_IN' ? 0 : v.status === 'SCHEDULED' ? 1 : v.status === 'COMPLETED' ? 2 : 3);
+    return [...visits].sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (rank(a) === 0 ? (a.tokenNumber ?? 0) - (b.tokenNumber ?? 0) : +new Date(a.scheduledAt) - +new Date(b.scheduledAt))
+    );
+  }, [visits, query]);
+  const toPrint = (visits ?? []).filter((v) => v.prescription && (!v.prescription.printedAt || !v.prescription.medicinesPrintedAt));
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-1">
+          <button type="button" className="btn btn-secondary size-9 px-0" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>
+            <ChevronLeft size={18} strokeWidth={1.5} />
+          </button>
+          <button type="button" className="btn btn-secondary size-9 px-0" aria-label="Next day" onClick={() => setDate(addDays(date, 1))}>
+            <ChevronRight size={18} strokeWidth={1.5} />
+          </button>
+        </div>
+        <h1 className="mr-auto text-[28px] font-medium leading-9">
+          {query ? 'Search results' : formatDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}
+        </h1>
+        {date !== today && !query ? (
+          <button type="button" className="btn btn-quiet" onClick={() => setDate(today)}>
+            Back to today
+          </button>
+        ) : null}
+        <label className="relative w-full sm:w-72">
+          <span className="sr-only">Search by name, mobile or booking code</span>
+          <Search size={18} strokeWidth={1.5} className="absolute left-3 top-2.5 text-muted" />
+          <input className="field h-9 pl-9" type="search" placeholder="Name, mobile or booking code" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </label>
+        <button type="button" className="btn btn-primary" onClick={() => setOpen({ kind: 'book' })}>
+          Add a patient
+        </button>
+      </div>
+
+      <div role="status" aria-live="polite">
+        {note ? (
+          <p className={`mt-4 rounded-control px-3 py-2 text-sm ${note.bad ? 'bg-bad-wash text-bad' : 'bg-accent-wash text-accent'}`}>{note.text}</p>
+        ) : null}
+      </div>
+
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="panel relative overflow-x-auto">
+          <table className="w-full min-w-[840px] text-left">
+            <thead className="border-b border-line text-[13px] text-muted">
+              <tr>
+                {['Token', 'Time', 'Patient', 'Reason', 'Status', 'Fee', ''].map((h, i) => (
+                  <th key={i} className="h-10 px-4 font-normal">
+                    {h || <span className="sr-only">Actions</span>}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {(rows ?? []).map((v) => {
+                const isToday = clinicDate(v.scheduledAt) === today;
+                const live = v.status === 'SCHEDULED' || v.status === 'CHECKED_IN';
+                return (
+                  <tr key={v.id} className={live ? '' : 'text-soft'}>
+                    <td className="px-4 py-3">{v.tokenNumber ? <Token n={v.tokenNumber} /> : <span className="text-muted">–</span>}</td>
+                    <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                      {query ? <span className="block text-sm text-soft">{formatDate(v.scheduledAt)}</span> : null}
+                      {formatTime(v.scheduledAt)}
+                      <span className="block text-sm text-muted">{v.appointmentType === 'ONLINE' ? 'Video' : 'Clinic'}</span>
+                    </td>
+                    <td className="min-w-52 px-4 py-3">
+                      <span className="font-medium text-ink">{visitName(v)}</span>
+                      <span className="block text-sm tabular-nums text-soft">
+                        {[ageSex(v), mobile(v.patient.phoneNumber)].filter(Boolean).join(' · ')}
+                        {v.bookingCode ? <span className="block">Code {v.bookingCode}</span> : null}
+                      </span>
+                      <VitalsLine v={v} />
+                    </td>
+                    <td className="max-w-52 px-4 py-3 text-sm text-soft">{v.chiefComplaint}</td>
+                    <td className="px-4 py-3">
+                      <StatusTag status={v.status} />
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3 text-sm">
+                      {v.payments?.[0]?.status.startsWith('REFUND') ? (
+                        <span className="text-muted">{v.payments[0].status === 'REFUNDED' ? 'Refunded' : 'Refund on its way'}</span>
+                      ) : v.paymentMethod === 'RAZORPAY' ? (
+                        <span className="tabular-nums">₹{v.feeAmount?.toLocaleString('en-IN')} online</span>
+                      ) : v.paidAt ? (
+                        <button type="button" className="cursor-pointer tabular-nums hover:underline" onClick={() => setOpen({ kind: 'fee', visit: v })}>
+                          ₹{v.feeAmount?.toLocaleString('en-IN')} {v.paymentMethod ? METHOD[v.paymentMethod] : ''}
+                        </button>
+                      ) : live || v.status === 'COMPLETED' ? (
+                        <button type="button" className="btn btn-secondary h-8 px-3" onClick={() => setOpen({ kind: 'fee', visit: v })}>
+                          Collect
+                        </button>
+                      ) : null}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex justify-end gap-1">
+                        {v.status === 'SCHEDULED' && v.appointmentType === 'OFFLINE' && isToday ? (
+                          <button type="button" className="btn btn-primary h-8 px-3" disabled={busy === v.id} onClick={() => checkIn(v)}>
+                            Check in
+                          </button>
+                        ) : null}
+                        {v.status === 'NO_SHOW' && v.appointmentType === 'OFFLINE' && isToday ? (
+                          <button type="button" className="btn btn-secondary h-8 px-3" disabled={busy === v.id} onClick={() => checkIn(v)}>
+                            Arrived late
+                          </button>
+                        ) : null}
+                        {live ? (
+                          <>
+                            <button type="button" className="btn btn-quiet h-8" onClick={() => setOpen({ kind: 'vitals', visit: v })}>
+                              Vitals
+                            </button>
+                            {isToday ? (
+                              <button type="button" className="btn btn-quiet h-8" disabled={busy === v.id} onClick={() => setStatus(v, 'NO_SHOW')}>
+                                No-show
+                              </button>
+                            ) : null}
+                            {v.status === 'SCHEDULED' ? (
+                              <button type="button" className="btn btn-quiet h-8" disabled={busy === v.id} onClick={() => setStatus(v, 'CANCELLED')}>
+                                Cancel
+                              </button>
+                            ) : null}
+                          </>
+                        ) : null}
+                        {v.prescription ? (
+                          <>
+                            <button type="button" className="btn btn-quiet h-8" disabled={busy === v.id} onClick={() => print(v)}>
+                              Prescription
+                            </button>
+                            <button type="button" className="btn btn-quiet h-8" disabled={busy === v.id} onClick={() => print(v, 'medicines')}>
+                              Medicines
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {!visits ? (
+            <p className="px-4 py-8 text-soft">Loading…</p>
+          ) : !visits.length ? (
+            <p className="px-4 py-8 text-soft">{query ? 'No visits match that search.' : 'No visits on this day yet.'}</p>
+          ) : null}
+        </div>
+
+        <aside className="space-y-6">
+          <section className="panel p-5">
+            <h2 className="text-lg font-medium">Ready to print</h2>
+            {toPrint.length ? (
+              <ul className="mt-3 divide-y divide-line">
+                {toPrint.map((v) => (
+                  <li key={v.id} className="py-3 last:pb-0">
+                    <p className="flex justify-between gap-3">
+                      <span className="font-medium">{visitName(v)}</span>
+                      <span className="text-sm tabular-nums text-muted">{rxNumber(v.prescription!.number)}</span>
+                    </p>
+                    {v.prescription!.revision > 0 ? <p className="text-sm text-warn">Changed by the doctor, print again</p> : null}
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        className={`btn px-2 ${v.prescription!.printedAt ? 'btn-secondary' : 'btn-primary'}`}
+                        disabled={busy === v.id}
+                        onClick={() => print(v)}
+                      >
+                        {v.prescription!.printedAt ? 'Printed' : 'Prescription'}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn px-2 ${v.prescription!.medicinesPrintedAt ? 'btn-secondary' : 'btn-primary'}`}
+                        disabled={busy === v.id}
+                        onClick={() => print(v, 'medicines')}
+                      >
+                        {v.prescription!.medicinesPrintedAt ? 'Printed' : 'Chemist copy'}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-sm text-soft">Prescriptions appear here as soon as the doctor sends them.</p>
+            )}
+          </section>
+
+          {doctor ? (
+            <section className="panel p-5">
+              <h2 className="text-lg font-medium">New bookings</h2>
+              {(
+                [
+                  ['isOfflineEnabled', 'Clinic visits'],
+                  ['isOnlineEnabled', 'Video calls'],
+                ] as const
+              ).map(([key, label]) => (
+                <div key={key} className="mt-3 flex items-center justify-between">
+                  <span>
+                    {label} <span className="text-sm text-muted">{doctor[key] ? 'open' : 'paused'}</span>
+                  </span>
+                  <button type="button" className="btn btn-secondary h-8 px-3" disabled={busy === 'pause'} onClick={() => pause(key)}>
+                    {doctor[key] ? 'Pause' : 'Open'}
+                  </button>
+                </div>
+              ))}
+            </section>
+          ) : null}
+        </aside>
+      </div>
+
+      {open?.kind === 'book' ? (
+        <BookDialog
+          freedSlot={open.freed}
+          onClose={() => setOpen(null)}
+          onBooked={(a) => {
+            setOpen(null);
+            setNote({
+              text: a.tokenNumber
+                ? `${a.bookedForName} has token ${a.tokenNumber}`
+                : `${a.bookedForName} is booked for ${formatDate(a.scheduledAt)}, ${formatTime(a.scheduledAt)}. Booking code ${a.bookingCode}`,
+            });
+            void load();
+          }}
+        />
+      ) : null}
+      {open?.kind === 'fee' ? (
+        <FeeDialog
+          visit={open.visit}
+          fee={doctor?.consultationFee ?? 0}
+          onClose={() => setOpen(null)}
+          onSaved={() => {
+            setOpen(null);
+            void load();
+          }}
+        />
+      ) : null}
+      {open?.kind === 'vitals' ? (
+        <VitalsDialog
+          visit={open.visit}
+          onClose={() => setOpen(null)}
+          onSaved={() => {
+            setOpen(null);
+            void load();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function FeeDialog({ visit, fee, onClose, onSaved }: { visit: Visit; fee: number; onClose: () => void; onSaved: () => void }) {
+  const [amount, setAmount] = useState(String(visit.feeAmount ?? fee));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async (payment: { amount: number; method: string } | null) => {
+    setBusy(true);
+    try {
+      await api(`/api/appointments/${visit.id}`, { method: 'PATCH', body: { payment } });
+      onSaved();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog title={`Fee for ${visitName(visit)}`} onClose={onClose}>
+      <label>
+        <span className="label">Amount in rupees</span>
+        <input className="field text-lg tabular-nums" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} />
+      </label>
+      <p className="label mt-5">Paid by</p>
+      <div className="grid grid-cols-3 gap-2">
+        {Object.entries(DESK_METHOD).map(([method, label]) => (
+          <button
+            key={method}
+            type="button"
+            className={`btn h-11 ${visit.paymentMethod === method ? 'btn-primary' : 'btn-secondary'}`}
+            disabled={busy || amount === ''}
+            onClick={() => save({ amount: Number(amount), method })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {error ? <p className="mt-4 text-sm text-bad">{error}</p> : null}
+      {visit.paidAt ? (
+        <button type="button" className="btn btn-quiet mt-4" disabled={busy} onClick={() => save(null)}>
+          Mark as not paid
+        </button>
+      ) : null}
+    </Dialog>
+  );
+}
+
+function VitalsDialog({ visit, onClose, onSaved }: { visit: Visit; onClose: () => void; onSaved: () => void }) {
+  const [value, setValue] = useState<Record<keyof Vitals, string>>(vitalsOf(visit));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog title={`Vitals for ${visitName(visit)}`} onClose={onClose} wide>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          try {
+            await api(`/api/appointments/${visit.id}`, { method: 'PATCH', body: value });
+            onSaved();
+          } catch (err) {
+            setError(errorText(err));
+            setBusy(false);
+          }
+        }}
+      >
+        <VitalsFields value={value} onChange={(k, v) => setValue({ ...value, [k]: v })} />
+        {error ? <p className="mt-4 text-sm text-bad">{error}</p> : null}
+        <div className="mt-6 flex justify-end">
+          <button className="btn btn-primary" disabled={busy}>
+            Save vitals
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

@@ -6,11 +6,14 @@ import { errorMessage, readProp } from '@/lib/utils/errors';
 type ToolResult = { success?: boolean; error?: string; [key: string]: unknown };
 import {
   getDoctorAvailableSlots,
-  bookAppointment,
-  cancelLatestAppointment,
+  findOrCreatePatient,
+  latestScheduledVisit,
   updatePatientName,
   getPatientsAheadCount,
 } from '@/lib/services/booking-service';
+import { cancelVisit, requestWithLink, syncDue } from '@/lib/services/payment-service';
+import { toIndianE164 } from '@/lib/auth/phone';
+import { formatDate, formatTime } from '@/lib/clinic-time';
 import { prisma } from '@/lib/db/prisma';
 import { getPrimaryDoctor } from '@/lib/services/booking-service';
 
@@ -37,7 +40,7 @@ const checkSlotsDeclaration = {
 
 const bookAppointmentDeclaration = {
   name: 'book_appointment',
-  description: 'Confirm and finalize the appointment booking in the clinic database. ONLY call when BOTH the patient full name and date/time slot are known AND the user has confirmed.',
+  description: 'Hold the chosen time and create a payment link. The appointment is confirmed only after the patient pays. ONLY call when BOTH the patient full name and date/time slot are known AND the user has confirmed.',
   parameters: {
     type: Type.OBJECT,
     properties: {
@@ -197,15 +200,16 @@ BOOKING & ACTION WORKFLOW:
    - If booking for **Self**: ask only *Patient Name* (and *Time* / *Visit Type* if missing).
    - If booking for **Someone Else** OR **Multiple Bookings**: ask for *Name*, *Gender*, *Age*, and *Relation* for each patient (keep it in 1–2 short lines). Pass each person's name in 'booked_for_name', plus 'gender', 'date_of_birth' (or age), and 'relation' to 'book_appointment'.
    - Before calling 'book_appointment', show a compact 1–2 line summary and ask *"Confirm?"* / *"Confirm kar doon?"*. ONLY call 'book_appointment' AFTER the user confirms.
-5. NEVER output "Appointment Confirmed" or any Booking ID unless 'book_appointment' or 'check_my_appointments' actually returned success: true in this turn. Once 'book_appointment' succeeds (or when showing booking details in 'check_my_appointments'), ALWAYS present it in this exact clean WhatsApp card format (using single *bold*, never **bold**):
+5. PAYMENT FIRST (CRITICAL): 'book_appointment' only HOLDS the time. When it returns payment_pending, send the 'payment_link' exactly as returned, the 'amount' and the 'pay_before' time, and say the visit is confirmed only after payment. NEVER say it is booked or confirmed at this point, and NEVER accept "I have paid" as proof: call 'check_my_appointments' instead.
+   Refund rule: full refund if cancelled at least 4 hours before the visit, no refund after that.
+   Only when 'check_my_appointments' returns the visit, present it in this exact clean WhatsApp card format (using single *bold*, never **bold**):
 ✅ *Appointment Confirmed — CareSync Clinic*
 ━━━━━━━━━━━━━━━━━━━━
 🆔 *Booking ID:* <booking_id>
 👤 *Patient:* <patient_name>
-👩‍⚕️ *Doctor:* <doctor_name>
+👩‍⚕️ *Doctor:* <doctor>
 📅 *Date & Time:* <date_and_time>
-🏥 *Visit:* <In-Clinic + address OR Online + Meet link>
-💳 *Fee:* ₹500
+🏥 *Visit:* <In-Clinic OR Online + Meet link>
 ━━━━━━━━━━━━━━━━━━━━
 _Please show your Booking ID at clinic reception upon arrival._ (for In-Clinic) OR _Join using the Google Meet link at your scheduled time._ (for Online)
 6. If the patient asks "Booking hui kya", "Status check karo", "Booking confirmation wapas bheje", or says "Mere paas confirmation nahi aaya", call 'check_my_appointments' and reply using the same clean card format (including Token # if checked in).
@@ -403,10 +407,14 @@ async function executeTool(
 
       const scheduledDate = new Date(matchedSlot.isoString);
 
-      const booking = await bookAppointment({
-        patientPhone: fromNumber,
-        patientName: args.patient_name.trim(),
-        bookedForName: (args.booked_for_name || args.patient_name).trim(),
+      const phone = fromNumber.includes('@lid') ? null : toIndianE164(fromNumber.replace('@s.whatsapp.net', ''));
+      if (!phone) return { success: false, error: 'This number cannot be used here. Please book on the clinic website.' };
+      const accountName = args.patient_name.trim();
+      const bookedForName = (args.booked_for_name || args.patient_name).trim();
+      const patient = await findOrCreatePatient({ patientPhone: phone, patientName: accountName, bookedForName, relation: args.relation });
+      const held = await requestWithLink({
+        patientId: patient.id,
+        patientName: bookedForName,
         relation: args.relation,
         gender: args.gender,
         dateOfBirth: args.date_of_birth,
@@ -414,21 +422,20 @@ async function executeTool(
         appointmentType: visitType,
         chiefComplaint: args.symptoms,
         source: 'WHATSAPP',
+        sms: false,
       });
 
       return {
         success: true,
-        booking_id: booking.bookingCode || booking.id.slice(0, 7).toUpperCase(),
-        patient_name: booking.bookedForName || booking.patient.name,
-        booked_by: booking.patient.name,
-        relation: booking.relation,
-        scheduled_at: booking.scheduledAt,
-        formatted_time: scheduledDate.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }),
-        formatted_date: scheduledDate.toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }),
-        appointment_type: booking.appointmentType,
-        meet_link: booking.meetLink,
-        doctor_name: booking.doctor.fullName,
-        clinic_address: 'Suite 204, CareSync Medical Hub, Indiranagar, Bengaluru',
+        confirmed: false,
+        payment_pending: true,
+        payment_link: held.url,
+        amount: `₹${held.rupees}`,
+        pay_before: formatTime(held.heldUntil),
+        patient_name: held.request.patientName,
+        formatted_time: formatTime(scheduledDate),
+        formatted_date: formatDate(scheduledDate, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+        appointment_type: held.request.appointmentType,
       };
     } catch (err: unknown) {
       return { success: false, error: errorMessage(err) };
@@ -446,6 +453,7 @@ async function executeTool(
         return { success: true, count: 0, appointments: [], message: 'No bookings found under this number.' };
       }
 
+      await syncDue(patient.id);
       const appointments = await prisma.appointment.findMany({
         where: { patientId: patient.id, status: { in: ['SCHEDULED', 'CHECKED_IN'] } },
         orderBy: { scheduledAt: 'desc' },
@@ -497,8 +505,14 @@ async function executeTool(
 
   if (call.name === 'cancel_appointment') {
     try {
-      const res = await cancelLatestAppointment({ patientPhone: fromNumber });
-      return res;
+      const visit = await latestScheduledVisit({ patientPhone: fromNumber });
+      const { refund } = await cancelVisit(visit, 'PATIENT');
+      return {
+        success: true,
+        doctor_name: visit.doctor.fullName,
+        scheduled_at: visit.scheduledAt,
+        refund: refund === 'FULL' ? 'The full fee is being refunded.' : refund === 'NONE' ? 'No refund: less than 4 hours before the visit.' : undefined,
+      };
     } catch (err: unknown) {
       return { success: false, error: errorMessage(err) };
     }
@@ -610,17 +624,9 @@ function buildDeterministicFallbackFromTools(
   if (lastBooking) {
     const r = lastBooking.result;
     if (r.success) {
-      const visitLine =
-        r.appointment_type === 'ONLINE'
-          ? `💻 *Visit:* Online Video Consultation\n🔗 *Meet Link:* ${r.meet_link}`
-          : `🏥 *Visit:* In-Clinic (${r.clinic_address})`;
-      const footerLine =
-        r.appointment_type === 'ONLINE'
-          ? '_Join using the Google Meet link at your scheduled time._'
-          : '_Please show your Booking ID at clinic reception upon arrival._';
       return isHindi
-        ? `✅ *Appointment Confirm — CareSync Clinic*\n━━━━━━━━━━━━━━━━━━━━\n🆔 *Booking ID:* ${r.booking_id}\n👤 *Patient:* ${r.patient_name}\n👩‍⚕️ *Doctor:* ${r.doctor_name}\n📅 *Date & Time:* ${r.formatted_date}, ${r.formatted_time}\n${visitLine}\n💳 *Fee:* ₹500\n━━━━━━━━━━━━━━━━━━━━\n${footerLine}`
-        : `✅ *Appointment Confirmed — CareSync Clinic*\n━━━━━━━━━━━━━━━━━━━━\n🆔 *Booking ID:* ${r.booking_id}\n👤 *Patient:* ${r.patient_name}\n👩‍⚕️ *Doctor:* ${r.doctor_name}\n📅 *Date & Time:* ${r.formatted_date}, ${r.formatted_time}\n${visitLine}\n💳 *Fee:* ₹500\n━━━━━━━━━━━━━━━━━━━━\n${footerLine}`;
+        ? `*${r.patient_name}* ke liye *${r.formatted_date}, ${r.formatted_time}* ka time hold par hai.\nConfirm karne ke liye *${r.pay_before}* se pehle ${r.amount} pay karein:\n${r.payment_link}`
+        : `*${r.formatted_date}, ${r.formatted_time}* is held for *${r.patient_name}*.\nPay ${r.amount} before *${r.pay_before}* to confirm the visit:\n${r.payment_link}`;
     }
     return isHindi
       ? `Maafi chahti hoon, booking complete nahi ho saki: ${r.error || 'Kripya doosra time slot chuniye.'}`
@@ -801,11 +807,11 @@ function buildDeterministicFallbackFromTools(
 
     const { reply: cleanReply, spokenReply } = extractSpokenAndCleanReply(finalReplyText);
 
-    // Anti-hallucination guard: never allow a fake confirmation card if book_appointment/check_my_appointments didn't succeed
+    // Anti-hallucination guard: never allow a fake confirmation card unless check_my_appointments found the visit
     const hasVerifiedBookingTool = executedTools.some(
       (t) =>
-        (t.name === 'book_appointment' || t.name === 'check_my_appointments') &&
-        t.result?.success === true
+        // Holding a time is not a booking. Only a visit read back from the database counts.
+        t.name === 'check_my_appointments' && t.result?.success === true && Number(t.result.count) > 0
     );
     const looksLikeConfirmation = /Appointment Confirm|🆔\s*\*?Booking ID:/i.test(cleanReply);
 

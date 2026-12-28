@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { verifyFirebasePhone } from '@/lib/auth/verify-request';
+import { withSession } from '@/lib/auth/session';
 import { toAuthPayload } from '@/lib/auth/user-payload';
 
 /**
@@ -15,6 +16,9 @@ export async function POST(req: NextRequest) {
     }
 
     const { role = 'PATIENT' } = await req.json().catch(() => ({}));
+    if (role !== 'PATIENT' && role !== 'DOCTOR' && role !== 'RECEPTIONIST' && role !== 'CHEMIST') {
+      return NextResponse.json({ error: 'Invalid account type' }, { status: 400 });
+    }
 
     const user = await prisma.user.findUnique({
       where: { phoneNumber: verified.phoneNumber },
@@ -37,14 +41,18 @@ export async function POST(req: NextRequest) {
         {
           error:
             user.role === 'DOCTOR'
-              ? 'This phone number is registered as a Doctor account. Switch to the Doctor tab to sign in.'
-              : 'This phone number is registered as a Patient account. Switch to the Patient tab to sign in.',
+              ? 'This number belongs to a doctor account. Please sign in at the doctor console.'
+              : user.role === 'RECEPTIONIST'
+              ? 'This number belongs to a reception account. Please sign in at the reception desk.'
+              : user.role === 'CHEMIST'
+              ? 'This number belongs to a chemist account. Please sign in at the chemist counter.'
+              : 'This number belongs to a patient account. Please sign in on the patient website.',
         },
         { status: 403 }
       );
     }
 
-    return NextResponse.json({ success: true, user: await toAuthPayload(user) });
+    return await withSession(NextResponse.json({ success: true, user: await toAuthPayload(user) }), user.id);
   } catch (error) {
     console.error('[Auth Session Error]:', error);
     return NextResponse.json({ error: 'Failed to sign in' }, { status: 500 });

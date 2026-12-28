@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { verifyFirebasePhone } from '@/lib/auth/verify-request';
+import { withSession } from '@/lib/auth/session';
 import { toAuthPayload } from '@/lib/auth/user-payload';
 
 /**
@@ -17,13 +18,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { name, role = 'PATIENT', username, specialization, clinicAddress } = await req.json();
+    const { name, role = 'PATIENT' } = await req.json();
 
     if (!name || !String(name).trim()) {
       return NextResponse.json({ error: 'Full name is required' }, { status: 400 });
     }
-    if (role !== 'PATIENT' && role !== 'DOCTOR') {
-      return NextResponse.json({ error: 'Invalid account type' }, { status: 400 });
+    // Public sign-up is for patients only. Doctor and reception accounts are created by the clinic.
+    if (role !== 'PATIENT') {
+      return NextResponse.json(
+        { error: 'Staff accounts are created by the clinic. Please contact the front desk.' },
+        { status: 403 }
+      );
     }
 
     const phoneNumber = verified.phoneNumber;
@@ -35,10 +40,7 @@ export async function POST(req: NextRequest) {
     if (existing && existing.role !== role) {
       return NextResponse.json(
         {
-          error:
-            existing.role === 'DOCTOR'
-              ? 'This phone number already has a Doctor account. Sign in instead.'
-              : 'This phone number already has a Patient account. Sign in instead.',
+          error: 'This number belongs to a clinic staff account and cannot be used on the patient website.',
         },
         { status: 403 }
       );
@@ -55,54 +57,12 @@ export async function POST(req: NextRequest) {
           include: { doctorProfile: true },
         });
 
-    if (role === 'DOCTOR') {
-      const profile = user.doctorProfile
-        ? await prisma.doctorProfile.update({
-            where: { id: user.doctorProfile.id },
-            data: {
-              fullName: String(name).trim(),
-              specialization: specialization?.trim() || user.doctorProfile.specialization,
-              clinicAddress: clinicAddress?.trim() || user.doctorProfile.clinicAddress,
-            },
-          })
-        : await prisma.doctorProfile.create({
-            data: {
-              userId: user.id,
-              fullName: String(name).trim(),
-              specialization: specialization?.trim() || 'General Medicine & Family Health',
-              clinicAddress:
-                clinicAddress?.trim() ||
-                'Suite 204, CareSync Medical Hub, 100ft Road, Indiranagar, Bengaluru',
-              consultationFee: 500,
-              slotDurationMinutes: 20,
-              isOnlineEnabled: true,
-              isOfflineEnabled: true,
-            },
-          });
-
-      const cleanUser = String(username || '')
-        .trim()
-        .toLowerCase()
-        .replace(/^@/, '')
-        .replace(/[^a-z0-9_]/g, '');
-      if (cleanUser.length >= 3) {
-        try {
-          await prisma.$executeRaw`UPDATE "DoctorProfile" SET username = ${cleanUser} WHERE id = ${profile.id}`;
-          await prisma.$executeRaw`UPDATE "User" SET username = ${cleanUser} WHERE id = ${user.id}`;
-        } catch (_) {}
-      }
-    }
-
     const fresh = await prisma.user.findUniqueOrThrow({
       where: { id: user.id },
       include: { doctorProfile: true },
     });
 
-    return NextResponse.json({
-      success: true,
-      message: 'Account registered successfully',
-      user: await toAuthPayload(fresh),
-    });
+    return await withSession(NextResponse.json({ success: true, user: await toAuthPayload(fresh) }), fresh.id);
   } catch (error) {
     console.error('[Sign Up Error]:', error);
     return NextResponse.json({ error: 'Failed to complete registration' }, { status: 500 });

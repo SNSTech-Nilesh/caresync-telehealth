@@ -1,51 +1,50 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getDoctorAvailableSlots, bookAppointment } from '@/lib/services/booking-service';
-import { errorMessage } from '@/lib/utils/errors';
+import { findOrCreatePatient, getDoctorAvailableSlots, BookingError } from '@/lib/services/booking-service';
+import { requestWithLink } from '@/lib/services/payment-service';
+import { handle } from '@/lib/auth/session';
+import { toIndianE164 } from '@/lib/auth/phone';
+import { sameSecret } from '@/lib/payments/razorpay';
+import { clinicDate } from '@/lib/clinic-time';
 
+/** Tools for the Vapi phone assistant. Vapi sends the server secret set in its dashboard with every call. */
 export async function POST(req: NextRequest) {
-  try {
-    const body = await req.json();
-    const message = body.message;
-
-    if (message?.type === 'tool-calls') {
-      const toolCall = message.toolCalls?.[0];
-      const functionName = toolCall?.function?.name;
-      const parameters = toolCall?.function?.arguments || {};
-
-      let result: Record<string, unknown> = { status: 'success' };
-
-      if (functionName === 'getAvailableSlots') {
-        const slots = await getDoctorAvailableSlots({
-          date: parameters.date || new Date().toISOString().split('T')[0],
-          appointmentType: parameters.appointmentType || 'ONLINE',
-        });
-        result = { slots: slots.filter((s) => s.available) };
-      } else if (functionName === 'bookConsultation') {
-        const appointment = await bookAppointment({
-          patientName: parameters.patientName || 'Patient',
-          patientPhone: parameters.patientPhone || '+919876543210',
-          scheduledAt: parameters.scheduledAt,
-          appointmentType: parameters.appointmentType || 'ONLINE',
-          chiefComplaint: parameters.symptoms || parameters.chiefComplaint || 'Consultation request',
-          source: 'WEB',
-        });
-        result = { appointment, success: true };
-      }
-
-      return NextResponse.json({
-        results: [
-          {
-            toolCallId: toolCall?.id,
-            result: JSON.stringify(result),
-          },
-        ],
-      });
+  return handle('Voice tools', async () => {
+    if (!sameSecret(req.headers.get('x-vapi-secret'), process.env.VAPI_SERVER_SECRET?.trim())) {
+      return NextResponse.json({ error: 'Not allowed.' }, { status: 401 });
     }
+    const { message } = await req.json();
+    const call = message?.type === 'tool-calls' ? message.toolCalls?.[0] : null;
+    if (!call) return NextResponse.json({ received: true });
 
-    return NextResponse.json({ received: true });
-  } catch (error: unknown) {
-    console.error('Voice tools error:', error);
-    return NextResponse.json({ error: errorMessage(error, 'Voice tool failed') }, { status: 500 });
-  }
+    const args = call.function?.arguments ?? {};
+    const appointmentType = args.appointmentType === 'OFFLINE' ? ('OFFLINE' as const) : ('ONLINE' as const);
+    let result: Record<string, unknown>;
+    try {
+      if (call.function?.name === 'getAvailableSlots') {
+        const slots = await getDoctorAvailableSlots({ date: args.date || clinicDate(), appointmentType });
+        result = { slots: slots.filter((s) => s.available) };
+      } else if (call.function?.name === 'bookConsultation') {
+        const phone = toIndianE164(String(message.call?.customer?.number ?? args.patientPhone ?? ''));
+        const name = String(args.patientName ?? '').trim().slice(0, 200);
+        if (!phone || !name) throw new BookingError('The caller’s name and mobile number are needed.');
+        const patient = await findOrCreatePatient({ patientPhone: phone, patientName: name });
+        const held = await requestWithLink({
+          patientId: patient.id,
+          patientName: name,
+          scheduledAt: new Date(args.scheduledAt),
+          appointmentType,
+          chiefComplaint: String(args.symptoms || args.chiefComplaint || '').slice(0, 1000) || undefined,
+          source: 'WEB',
+          sms: true,
+        });
+        result = { success: true, confirmed: false, message: `The time is held. A payment link for ₹${held.rupees} was sent by SMS. The visit is confirmed once it is paid.` };
+      } else {
+        result = { success: false, error: 'Unknown tool.' };
+      }
+    } catch (err) {
+      if (!(err instanceof BookingError)) throw err;
+      result = { success: false, error: err.message };
+    }
+    return NextResponse.json({ results: [{ toolCallId: call.id, result: JSON.stringify(result) }] });
+  });
 }
-
