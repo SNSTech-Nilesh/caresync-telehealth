@@ -110,6 +110,7 @@ async function main() {
 
   console.log('✅ WhatsApp engine ready. Establishing connection...');
 
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- useMultiFileAuthState is the Baileys library API (not a React hook); this is a plain Node script
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
 
   let version = [2, 3000, 1043857760];

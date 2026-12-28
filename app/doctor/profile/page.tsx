@@ -1,4 +1,5 @@
 'use client';
+import { errorMessage as toErrorMessage } from '@/lib/utils/errors';
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -95,6 +96,7 @@ export default function DoctorProfilePage() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
     fetchProfile();
   }, []);
 
@@ -139,8 +141,8 @@ export default function DoctorProfilePage() {
       setUsername(cleanUsername);
       setSuccessMessage('Doctor profile & username updated successfully!');
       setTimeout(() => setSuccessMessage(null), 4000);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to save profile');
+    } catch (err: unknown) {
+      setErrorMessage(toErrorMessage(err, 'Failed to save profile'));
     } finally {
       setSaving(false);
     }

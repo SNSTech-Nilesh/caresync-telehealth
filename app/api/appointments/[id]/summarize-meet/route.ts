@@ -105,10 +105,10 @@ export async function POST(
       appointment: updatedAppointment,
       whatsappNotified,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('[Summarize Meet POST Error]:', error);
     return NextResponse.json(
-      { error: error?.message || 'Failed to summarize consultation conversation.' },
+      { error: error instanceof Error && error.message ? error.message : 'Failed to summarize consultation conversation.' },
       { status: 500 }
     );
   }

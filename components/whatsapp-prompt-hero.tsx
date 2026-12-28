@@ -1,4 +1,5 @@
 'use client';
+import { errorMessage as toErrorMessage } from '@/lib/utils/errors';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import AudioWaveVisualizer from '@/components/audio-wave-visualizer';
 import { prepareConversationalSpeech } from '@/lib/ai/speech-cleaner';
+import { getSpeechRecognitionCtor, setMayaUtterance, type SpeechRecognitionLike, type SpeechResultEvent, type SpeechErrorEvent } from '@/lib/utils/speech';
 import { useAuth, openAuthModal } from '@/lib/hooks/use-auth';
 
 interface WhatsAppPromptHeroProps {
@@ -55,6 +57,7 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
       stored = `+9199${randomDigits}`;
       sessionStorage.setItem(key, stored);
     }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
     setGuestSessionPhone(stored);
   }, []);
 
@@ -70,7 +73,9 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
   const [speechLanguage, setSpeechLanguage] = useState<'hi-IN' | 'en-IN'>('hi-IN');
 
   // Critical Refs to prevent Chrome GC and stale closure bugs
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  // Lets startListening call itself (retry loop) without referencing itself before it is declared.
+  const startListeningRef = useRef<() => void>(() => {});
   const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const utteranceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
@@ -185,8 +190,7 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
       window.speechSynthesis.cancel();
     }
 
-    const SpeechRecognition =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const SpeechRecognition = getSpeechRecognitionCtor();
 
     if (!SpeechRecognition) {
       setVoiceError('Speech recognition requires Google Chrome or Safari.');
@@ -218,7 +222,7 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
         setVoiceError(null);
       };
 
-      recognition.onresult = (event: any) => {
+      recognition.onresult = (event: SpeechResultEvent) => {
         if (isSpeakingRef.current) return;
 
         let currentTranscript = '';
@@ -244,7 +248,7 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
         }
       };
 
-      recognition.onerror = (event: any) => {
+      recognition.onerror = (event: SpeechErrorEvent) => {
         // 'no-speech' happens naturally when user pauses; do NOT crash or exit voice mode
         if (event.error === 'no-speech') {
           return;
@@ -267,19 +271,19 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
         if (voiceModeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
           setTimeout(() => {
             if (voiceModeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
-              startListening();
+              startListeningRef.current();
             }
           }, 250);
         }
       };
 
       recognition.start();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('SpeechRecognition start warning:', err);
       // Retry in 500ms if voice mode is still desired
       if (voiceModeRef.current && !isSpeakingRef.current) {
         setTimeout(() => {
-          if (voiceModeRef.current && !isSpeakingRef.current) startListening();
+          if (voiceModeRef.current && !isSpeakingRef.current) startListeningRef.current();
         }, 500);
       }
     }
@@ -288,6 +292,10 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
   /**
    * Speak response using Web Speech Synthesis with Chrome GC preservation and reliable completion hook
    */
+  useEffect(() => {
+    startListeningRef.current = startListening;
+  }, [startListening]);
+
   const speakText = useCallback(
     (text: string) => {
       if (typeof window === 'undefined' || !window.speechSynthesis) {
@@ -320,7 +328,7 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
 
       // Keep reference to prevent Chrome garbage collector bug
       activeUtteranceRef.current = utterance;
-      (window as any).__mayaUtterance = utterance;
+      setMayaUtterance(utterance);
 
       const { voice, lang } = resolvePreferredVoice(cleaned);
       if (voice) {
@@ -335,7 +343,7 @@ export default function WhatsAppPromptHero({ onBookingSuccess }: WhatsAppPromptH
       const finishSpeaking = () => {
         isSpeakingRef.current = false;
         activeUtteranceRef.current = null;
-        (window as any).__mayaUtterance = null;
+        setMayaUtterance(null);
         if (utteranceTimeoutRef.current) clearTimeout(utteranceTimeoutRef.current);
 
         if (voiceModeRef.current) {

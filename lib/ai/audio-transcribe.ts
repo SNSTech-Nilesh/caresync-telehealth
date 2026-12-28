@@ -35,7 +35,7 @@ export async function transcribeAudioBuffer(buffer: Buffer, mimeType = 'audio/og
     });
 
     const candidate = response.candidates?.[0];
-    const textPart = candidate?.content?.parts?.find((p: any) => p.text && !p.thought);
+    const textPart = candidate?.content?.parts?.find((p) => p.text && !p.thought);
     const transcript = (textPart?.text || response.text || '').trim();
 
     return transcript;

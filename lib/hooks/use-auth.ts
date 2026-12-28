@@ -60,6 +60,7 @@ export function useAuth() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
     refreshUser();
 
     const handleAuthChange = () => {

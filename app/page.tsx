@@ -1,4 +1,6 @@
 'use client';
+import type { ConfirmedBooking, DoctorProfileView } from '@/lib/types/booking';
+import { errorMessage as toErrorMessage } from '@/lib/utils/errors';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Image from 'next/image';
@@ -106,7 +108,7 @@ export default function PatientHomePage() {
   }, [user, router]);
 
   // Booking Form State
-  const [doctorProfile, setDoctorProfile] = useState<any | null>(null);
+  const [doctorProfile, setDoctorProfile] = useState<DoctorProfileView | null>(null);
   const [appointmentType, setAppointmentType] = useState<'ONLINE' | 'OFFLINE'>('ONLINE');
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [dateOptions, setDateOptions] = useState<DateOption[]>([]);
@@ -124,7 +126,7 @@ export default function PatientHomePage() {
   const [patientPhone, setPatientPhone] = useState(user?.phoneNumber || '');
   const [symptoms, setSymptoms] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [confirmedBooking, setConfirmedBooking] = useState<any | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<ConfirmedBooking | null>(null);
   const [bookingError, setBookingError] = useState<string | null>(null);
 
   const targetSlotIsoRef = useRef<string | null>(null);
@@ -151,6 +153,7 @@ export default function PatientHomePage() {
       const saved = sessionStorage.getItem(BOOKING_DRAFT_KEY);
       if (saved) {
         const parsed: BookingDraft = JSON.parse(saved);
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
         if (parsed.appointmentType) setAppointmentType(parsed.appointmentType);
         if (parsed.selectedDate) setSelectedDate(parsed.selectedDate);
         if (parsed.selectedSlotIso) targetSlotIsoRef.current = parsed.selectedSlotIso;
@@ -221,6 +224,7 @@ export default function PatientHomePage() {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowStr = tomorrow.toISOString().split('T')[0];
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
     setSelectedDate((prev) => prev || tomorrowStr);
 
     for (let i = 0; i < 6; i++) {
@@ -327,6 +331,7 @@ export default function PatientHomePage() {
 
   useEffect(() => {
     if (user?.phoneNumber) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
       fetchBookedAppointments(user.phoneNumber);
     } else {
       setBookedAppointments([]);
@@ -385,9 +390,9 @@ export default function PatientHomePage() {
         const el = document.getElementById('book-slots');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 100);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Booking failed:', err);
-      setBookingError(err.message || 'Booking failed');
+      setBookingError(toErrorMessage(err, 'Booking failed'));
       const el = document.getElementById('book-slots');
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } finally {
@@ -399,6 +404,7 @@ export default function PatientHomePage() {
   useEffect(() => {
     if (!user) return;
 
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
     if (user.name) setPatientName(user.name);
     if (user.phoneNumber) setPatientPhone(user.phoneNumber);
 

@@ -3,7 +3,12 @@
  * Used when an appointment is marked COMPLETED or when AI Meet notes are saved & sent.
  */
 
-export async function notifyWhatsAppPatientSummary(appointment: any): Promise<boolean> {
+import type { Prisma } from '@prisma/client';
+
+/** An appointment loaded with its patient and doctor relations. */
+export type AppointmentWithRelations = Prisma.AppointmentGetPayload<{ include: { patient: true; doctor: true } }>;
+
+export async function notifyWhatsAppPatientSummary(appointment: AppointmentWithRelations): Promise<boolean> {
   const phone = appointment.patient?.phoneNumber;
   if (!phone || appointment.source !== 'WHATSAPP') return false;
 

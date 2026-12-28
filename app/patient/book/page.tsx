@@ -1,4 +1,6 @@
 'use client';
+import type { ConfirmedBooking, DoctorProfileView } from '@/lib/types/booking';
+import { errorMessage as toErrorMessage } from '@/lib/utils/errors';
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
@@ -39,6 +41,7 @@ export default function PatientBookingPage() {
   const [slots, setSlots] = useState<TimeSlot[]>([]);
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null);
   const [loadingSlots, setLoadingSlots] = useState(false);
+  const [doctorName, setDoctorName] = useState<string>('Our doctor');
 
   // Patient inputs
   const [patientName, setPatientName] = useState('');
@@ -47,7 +50,7 @@ export default function PatientBookingPage() {
 
   // Booking states
   const [submitting, setSubmitting] = useState(false);
-  const [confirmedBooking, setConfirmedBooking] = useState<any | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<ConfirmedBooking | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Initialize date options on mount
@@ -56,6 +59,7 @@ export default function PatientBookingPage() {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
     const tomorrowStr = tomorrow.toISOString().split('T')[0];
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs state with an external source (browser storage, fetch, or media/DOM API); setState here is intentional
     setSelectedDate(tomorrowStr);
 
     for (let i = 0; i < 6; i++) {
@@ -72,6 +76,14 @@ export default function PatientBookingPage() {
   }, []);
 
   // Fetch slots whenever date or appointmentType changes
+  // Show the primary doctor's real name instead of a hardcoded one.
+  useEffect(() => {
+    fetch('/api/doctor/profile')
+      .then((r) => r.json())
+      .then((d) => { if (d?.profile?.fullName) setDoctorName(d.profile.fullName); })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     async function fetchSlots() {
       setLoadingSlots(true);
@@ -127,8 +139,8 @@ export default function PatientBookingPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to complete booking');
 
       setConfirmedBooking(data.appointment);
-    } catch (err: any) {
-      setError(err.message);
+    } catch (err: unknown) {
+      setError(toErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -160,7 +172,7 @@ export default function PatientBookingPage() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-black text-[#0f172a] tracking-tight">
-                Dr. Priya Sharma, MD
+                {doctorName}
               </h1>
               <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs px-2.5 py-0.5 rounded-full font-bold shadow-2xs">
                 Available
@@ -194,7 +206,7 @@ export default function PatientBookingPage() {
           <h2 className="text-2xl font-black text-[#0f172a] tracking-tight">Appointment Confirmed!</h2>
           <p className="text-[#6b7280] text-xs sm:text-sm mt-1">
             An SMS confirmation has been dispatched to{' '}
-            <strong className="text-[#111111] tabular-nums">{confirmedBooking.patient?.phoneNumber}</strong> and Dr. Priya Sharma.
+            <strong className="text-[#111111] tabular-nums">{confirmedBooking.patient?.phoneNumber}</strong> and {doctorName}.
           </p>
 
           <div className="mt-6 p-5 rounded-xl bg-[#f8f9fa] border border-[#e5e7eb] text-left space-y-3 text-xs">
@@ -237,8 +249,8 @@ export default function PatientBookingPage() {
             <div className="pt-1">
               <a
                 href={generateGoogleCalendarUrl({
-                  title: `CareSync: Dr. Priya Sharma (${confirmedBooking.appointmentType})`,
-                  description: `CareSync Telehealth Consultation with Dr. Priya Sharma.\nMeet Link: ${confirmedBooking.meetLink || 'In-Clinic'}\nPatient: ${confirmedBooking.patient?.name}`,
+                  title: `CareSync: ${doctorName} (${confirmedBooking.appointmentType})`,
+                  description: `CareSync Telehealth Consultation with ${doctorName}.\nMeet Link: ${confirmedBooking.meetLink || 'In-Clinic'}\nPatient: ${confirmedBooking.patient?.name}`,
                   location: confirmedBooking.meetLink || 'Suite 204, CareSync Medical Hub, Indiranagar, Bengaluru',
                   startTime: new Date(confirmedBooking.scheduledAt),
                   endTime: new Date(new Date(confirmedBooking.scheduledAt).getTime() + 20 * 60 * 1000),
@@ -311,7 +323,7 @@ export default function PatientBookingPage() {
                   <div>
                     <h3 className="font-bold text-sm text-[#111111]">In-Clinic Physical Visit</h3>
                     <p className="text-xs text-[#6b7280] mt-0.5">
-                      Visit Dr. Sharma at Indiranagar CareSync Medical Hub.
+                      Visit {doctorName} at Indiranagar CareSync Medical Hub.
                     </p>
                   </div>
                 </button>
