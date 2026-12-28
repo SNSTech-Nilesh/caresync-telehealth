@@ -1,4 +1,4 @@
-import { adminAuth } from '@/lib/firebase/admin';
+import { verifyFirebaseIdToken } from '@/lib/firebase/verify-id-token';
 
 export interface VerifiedPhone {
   phoneNumber: string;
@@ -15,9 +15,9 @@ export async function verifyFirebasePhone(req: Request): Promise<VerifiedPhone |
   if (!match) return null;
 
   try {
-    const decoded = await adminAuth().verifyIdToken(match[1]);
-    if (!decoded.phone_number) return null;
-    return { phoneNumber: decoded.phone_number, uid: decoded.uid };
+    const user = await verifyFirebaseIdToken(match[1]);
+    if (!user.phoneNumber) return null;
+    return { phoneNumber: user.phoneNumber, uid: user.uid };
   } catch (_) {
     return null;
   }
