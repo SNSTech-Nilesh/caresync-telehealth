@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   return handle('Patients GET', async () => {
     const { doctor } = await requireDoctor(req);
     const q = req.nextUrl.searchParams.get('q')?.trim() ?? '';
-    const digits = q.replace(/\D/g, '').slice(-10);
+    const digits = /[a-z]/i.test(q) ? '' : q.replace(/\D/g, '').slice(-10);
 
     const patients = await prisma.user.findMany({
       where: {

@@ -1,10 +1,13 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { CalendarDays, IndianRupee, IdCard, LogOut, Pill, ReceiptText, Settings, Store, Users, type LucideIcon } from 'lucide-react';
 import LeadCount from '@/components/reception/lead-count';
 import Logo from '@/components/logo';
+import OtherSignIns from '@/components/other-sign-ins';
 import PhoneAuth from '@/components/phone-auth';
 import { useAuth } from '@/lib/hooks/use-auth';
 
@@ -31,22 +34,22 @@ export default function StaffShell({ role, children }: { role: keyof typeof PLAC
   const pathname = usePathname();
   const place = PLACE[role];
 
-  if (loading) return <div className="min-h-dvh" aria-busy="true" />;
+  if (loading) return <Loader text="Getting your work screen ready…" className="min-h-dvh justify-center" />;
 
   if (user?.role !== role) {
     return (
-      <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6 py-12">
-        <Logo suffix={place} />
-        <h1 className="mb-6 mt-10 text-[28px] font-medium leading-9">Sign in</h1>
-        {user ? (
-          <p className="mb-4 rounded-control bg-warn-wash px-3 py-2 text-sm text-warn">
-            {user.name} is signed in, but that is not a {place.toLowerCase()} account. Signing in here will switch accounts.
-          </p>
-        ) : null}
-        <PhoneAuth role={role} />
-        <Link href="/" className="btn btn-quiet mt-3">
-          Go to the patient website
-        </Link>
+      <div className="flex min-h-dvh flex-col">
+        <div className="mx-auto my-auto w-full max-w-sm px-6 pt-12">
+          <Logo suffix={place} />
+          <h1 className="mb-6 mt-10 text-[28px] font-medium leading-9">Sign in</h1>
+          {user ? (
+            <p className="mb-4 rounded-control bg-warn-wash px-3 py-2 text-sm text-warn">
+              {user.name} is signed in, but that is not a {place.toLowerCase()} account. Signing in here will switch accounts.
+            </p>
+          ) : null}
+          <PhoneAuth role={role} />
+        </div>
+        <OtherSignIns except={role} />
       </div>
     );
   }

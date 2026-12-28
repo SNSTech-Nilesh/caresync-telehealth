@@ -2,7 +2,7 @@ import { REFUND_HOURS } from '@/lib/payments/rules';
 import { Plus } from 'lucide-react';
 
 const QUESTIONS: [string, string][] = [
-  ['When do I pay?', 'When you book online. Your time is kept for 10 minutes while you pay, and the visit is booked once the payment goes through. If it does not, reception may call to help you finish.'],
+  ['When do I pay?', 'For a clinic visit, choose to pay at reception or online now. Video calls are paid online when you book: your time is kept for 10 minutes while you pay.'],
   ['Can I book for my child or a parent?', 'Yes. Choose “For a family member” and add their name. Each person keeps a separate history, even on the same mobile number.'],
   ['How do I cancel, and do I get my money back?', `Sign in, open My visits and press Cancel. If you paid online, you get the full fee back when you cancel at least ${REFUND_HOURS} hours before, or whenever the clinic cancels. Later cancellations and missed visits are not refunded.`],
   ['How does a video call work?', 'You get a Google Meet link when your visit is booked. It is saved under My visits, so open it there at your visit time.'],

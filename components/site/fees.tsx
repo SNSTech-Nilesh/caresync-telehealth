@@ -14,7 +14,7 @@ export default function Fees({ doctor }: { doctor: DoctorProfileView }) {
         <div>
           <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em] sm:text-[44px] sm:leading-[52px]">Fees</h2>
           <p className="mt-5 max-w-sm text-lg leading-7 text-soft">
-            Pay by UPI, card or net banking when you book online. If you walk in, reception also takes cash. Medicines and tests are not included.
+            Pay at the clinic by cash, UPI or card, or pay online when you book. Video calls are paid online. Medicines and tests are not included.
           </p>
           <a href="#book" className="btn btn-primary btn-lg mt-8">
             Pick a time

@@ -9,8 +9,8 @@ import {
   getPrimaryDoctor,
 } from '@/lib/services/booking-service';
 import { closeOldLinks, syncDue } from '@/lib/services/payment-service';
-import { ApiError, handle, requireUser } from '@/lib/auth/session';
-import { clinicDayBounds } from '@/lib/clinic-time';
+import { ApiError, handle, readJson, requireUser } from '@/lib/auth/session';
+import { clinicDayBounds, isBirthDate, isDate } from '@/lib/clinic-time';
 import { toIndianE164 } from '@/lib/auth/phone';
 
 const VISIT_INCLUDE = {
@@ -63,10 +63,11 @@ export async function GET(req: NextRequest) {
     const doctorId = user.doctorProfile?.id ?? (await getPrimaryDoctor())?.id;
     if (!doctorId) return NextResponse.json({ appointments: [] });
     const search = q.get('q')?.trim().replace(/^#/, '');
-    const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? clinicDayBounds(date) : null;
+    const day = isDate(date) ? clinicDayBounds(date) : null;
     if (!search && !day) throw new ApiError('Choose a day or enter a search.');
 
-    const digits = search?.replace(/\D/g, '') ?? '';
+    // A booking code has digits in it too, and must not be looked up as part of a mobile number.
+    const digits = search && !/[a-z]/i.test(search) ? search.replace(/\D/g, '') : '';
     const rows = await prisma.appointment.findMany({
       where: {
         doctorId,
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
   return handle('Appointments POST', async () => {
     // Staff only. Patients book through /api/bookings, where the fee is paid first.
     const user = await requireUser(req, 'DOCTOR', 'RECEPTIONIST');
-    const body = await req.json();
+    const body = await readJson(req);
 
     const text = (v: unknown, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
     const patientPhone = toIndianE164(String(body.patientPhone ?? ''));
@@ -110,8 +111,15 @@ export async function POST(req: NextRequest) {
     if (!patientPhone) throw new ApiError('Enter a valid 10-digit mobile number.');
     if (!patientName) throw new ApiError('Enter the patient’s name.');
 
+    if (body.relation && String(body.relation).toLowerCase() !== 'self' && !text(body.bookedForName)) {
+      throw new ApiError('Enter the name of the person the visit is for.');
+    }
+
     const walkIn = body.walkIn === true;
     if (!walkIn && !body.scheduledAt) throw new ApiError('Choose a time.');
+
+    const dateOfBirth = text(body.dateOfBirth);
+    if (dateOfBirth && !isBirthDate(dateOfBirth)) throw new ApiError('Enter a valid date of birth.');
 
     const v = body.vitals ?? {};
     const appointment = await bookAppointment({
@@ -120,7 +128,7 @@ export async function POST(req: NextRequest) {
       bookedForName: text(body.bookedForName),
       relation: text(body.relation, 40),
       gender: text(body.gender, 20),
-      dateOfBirth: text(body.dateOfBirth, 10),
+      dateOfBirth,
       doctorId: user.doctorProfile?.id,
       scheduledAt: body.scheduledAt,
       appointmentType: body.appointmentType === 'OFFLINE' ? 'OFFLINE' : 'ONLINE',

@@ -17,7 +17,7 @@ export default function BirthDate({ value, onChange, compact }: { value: string;
     setParts(next);
     const iso = `${next.y}-${next.m.padStart(2, '0')}-${next.d.padStart(2, '0')}`;
     const date = new Date(`${iso}T00:00:00Z`);
-    const real = next.y.length === 4 && +date <= Date.now() && !Number.isNaN(+date) && date.toISOString().startsWith(iso);
+    const real = next.y.length === 4 && next.y >= '1900' && +date <= Date.now() && !Number.isNaN(+date) && date.toISOString().startsWith(iso);
     onChange(real ? iso : '');
   };
   const wrong = parts.d && parts.m && parts.y.length === 4 && !value;

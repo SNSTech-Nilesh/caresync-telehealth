@@ -1,8 +1,9 @@
+import { after } from 'next/server';
 import { Prisma, type Appointment } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 import { createGoogleMeetLink } from './gmeet-service';
 import { sendAppointmentAlerts } from './sms-service';
-import { clinicDate, clinicDayBounds, clinicInstant, dayOfWeek as weekdayOf, formatTime } from '@/lib/clinic-time';
+import { clinicDate, clinicDayBounds, clinicInstant, dayOfWeek as weekdayOf, formatDate, formatTime, isDate } from '@/lib/clinic-time';
 
 /** A visit in one of these states no longer holds its time slot. */
 const RELEASED = ['CANCELLED', 'NO_SHOW'];
@@ -91,7 +92,7 @@ export async function getDoctorAvailableSlots({
   if (appointmentType === 'ONLINE' && !doctor.isOnlineEnabled) return [];
   if (appointmentType === 'OFFLINE' && !doctor.isOfflineEnabled) return [];
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(clinicInstant(date).getTime())) {
+  if (!isDate(date)) {
     throw new BookingError('Invalid date', 400);
   }
   const dayOfWeek = weekdayOf(date); // 0 = Sun, 1 = Mon...
@@ -108,24 +109,28 @@ export async function getDoctorAvailableSlots({
   // Fetch all existing appointments for this doctor on this date
   const { dayStart, dayEnd } = clinicDayBounds(date);
 
-  const existingBookings = await prisma.appointment.findMany({
-    where: {
-      doctorId: doctor.id,
-      scheduledAt: { gte: dayStart, lte: dayEnd },
-      status: { notIn: RELEASED },
-    },
-    select: { scheduledAt: true },
-  });
-  const holds = await prisma.bookingRequest.findMany({
-    where: { doctorId: doctor.id, scheduledAt: { gte: dayStart, lte: dayEnd }, status: 'OPEN', heldUntil: { gt: new Date() } },
-    select: { scheduledAt: true },
-  });
+  const [existingBookings, holds] = await Promise.all([
+    prisma.appointment.findMany({
+      where: {
+        doctorId: doctor.id,
+        scheduledAt: { gte: dayStart, lte: dayEnd },
+        status: { notIn: RELEASED },
+      },
+      select: { scheduledAt: true },
+    }),
+    prisma.bookingRequest.findMany({
+      where: { doctorId: doctor.id, scheduledAt: { gte: dayStart, lte: dayEnd }, status: 'OPEN', heldUntil: { gt: new Date() } },
+      select: { scheduledAt: true },
+    }),
+  ]);
 
   const bookedTimestamps = new Set([...existingBookings, ...holds].map((b) => b.scheduledAt.getTime()));
 
   const slots: TimeSlot[] = [];
   const closes = clinicInstant(date, schedule.endTime).getTime();
-  for (let t = clinicInstant(date, schedule.startTime).getTime(); t < closes; t += slotDuration * 60_000) {
+  const length = slotDuration * 60_000;
+  // The last visit has to end by closing time.
+  for (let t = clinicInstant(date, schedule.startTime).getTime(); t + length <= closes; t += length) {
     const start = new Date(t);
     slots.push({ time: formatTime(start), isoString: start.toISOString(), available: !bookedTimestamps.has(t) });
   }
@@ -203,18 +208,18 @@ export async function checkInAppointment({
   appointmentId,
   bookingCode,
 }: {
-  appointmentId?: string;
-  bookingCode?: string;
+  appointmentId?: unknown;
+  bookingCode?: unknown;
 }) {
-  const cleanCode = bookingCode?.trim().toUpperCase();
-  if (!appointmentId && !cleanCode) {
+  const id = typeof appointmentId === 'string' ? appointmentId : undefined;
+  const cleanCode = typeof bookingCode === 'string' ? bookingCode.trim().toUpperCase() : undefined;
+  if (!id && !cleanCode) {
     throw new BookingError('Booking ID or appointment ID is required to check in.');
   }
 
   // Lookup is exact: appointment UUID, or the 7-character Booking ID. No prefix matching.
   const appt = await prisma.appointment.findFirst({
-    where: appointmentId ? { id: appointmentId } : { bookingCode: cleanCode },
-    include: { patient: true, doctor: true },
+    where: id ? { id } : { bookingCode: cleanCode },
   });
 
   if (!appt) {
@@ -225,33 +230,27 @@ export async function checkInAppointment({
     throw new BookingError('Tokens are only issued for In-Clinic visits. Online visits use Google Meet.');
   }
 
-  if (appt.status === 'CANCELLED') {
-    throw new BookingError('Cannot check in a cancelled appointment.');
-  }
-
-  if (appt.status === 'COMPLETED') {
-    throw new BookingError('This consultation is already marked as completed.');
-  }
-
-  if (appt.status === 'CHECKED_IN' && appt.tokenNumber) {
-    return appt;
-  }
-
   // Lock per doctor per day so two check-ins cannot receive the same token number.
   return prisma.$transaction(async (tx) => {
     const { dayStart } = getDayBounds(appt.scheduledAt);
     await lockKey(tx, `checkin:${appt.doctorId}:${dayStart.toISOString()}`);
 
+    // Read again behind the lock: a second press of the button gets the token the first one made.
+    const now = await tx.appointment.findUniqueOrThrow({ where: { id: appt.id } });
+    if (now.status === 'CANCELLED') throw new BookingError('Cannot check in a cancelled appointment.');
+    if (now.status === 'COMPLETED') throw new BookingError('This consultation is already marked as completed.');
+    if (now.status === 'CHECKED_IN' && now.tokenNumber) return now;
+    if (clinicDate(now.scheduledAt) !== clinicDate()) {
+      throw new BookingError(`This visit is booked for ${formatDate(now.scheduledAt)}. Tokens are given on the day of the visit.`);
+    }
+
     const nextToken = await getNextDailyTokenNumber(tx, appt.doctorId, appt.scheduledAt);
-    return tx.appointment.update({
-      where: { id: appt.id },
-      data: {
-        status: 'CHECKED_IN',
-        tokenNumber: nextToken,
-        checkedInAt: new Date(),
-      },
-      include: { patient: true, doctor: true },
+    const { count } = await tx.appointment.updateMany({
+      where: { id: appt.id, status: now.status },
+      data: { status: 'CHECKED_IN', tokenNumber: nextToken, checkedInAt: new Date() },
     });
+    if (!count) throw new BookingError('This visit has just changed. Refresh and try again.', 409);
+    return { ...now, tokenNumber: nextToken };
   });
 }
 
@@ -278,13 +277,9 @@ export async function findOrCreatePatient({
   const isSelfBooking = !relation || relation.trim().toLowerCase() === 'self';
 
   if (!patient) {
-    patient = await prisma.user.create({
-      data: {
-        phoneNumber: patientPhone,
-        name: patientName,
-        role: 'PATIENT',
-      },
-    });
+    // Someone else may add the same number at the same moment; both then use one account.
+    await prisma.user.createMany({ data: [{ phoneNumber: patientPhone, name: patientName, role: 'PATIENT' }], skipDuplicates: true });
+    patient = await prisma.user.findUniqueOrThrow({ where: { phoneNumber: patientPhone } });
   } else if (isSelfBooking && (bookedForName || patientName)) {
     // If a "Self" booking arrives for an existing account (e.g. family member was booked first on a new number),
     // ensure the account owner's name reflects the "Self" patient.
@@ -339,6 +334,7 @@ export async function bookAppointment({
   checkInNow = false,
   walkIn = false,
   allowPastToday = false,
+  maxUnpaid,
   paid,
 }: {
   patientPhone: string;
@@ -359,6 +355,8 @@ export async function bookAppointment({
   walkIn?: boolean;
   /** Staff only: reuse a slot from earlier today, e.g. after a no-show. */
   allowPastToday?: boolean;
+  /** Refuses the booking when the patient already has this many unpaid clinic visits coming up. */
+  maxUnpaid?: number;
   /** Set once Razorpay has confirmed the money. `record` runs inside the booking transaction. */
   paid?: { rupees: number; record: (tx: Prisma.TransactionClient, appointmentId: string) => Promise<void> };
 }) {
@@ -395,7 +393,8 @@ export async function bookAppointment({
   const visitRelation = relation?.trim() || (bookedForName && bookedForName.trim() !== patient.name ? 'Family' : 'Self');
 
   // Early check so we don't create a Meet room for a taken slot. It runs again inside the locked transaction.
-  await assertSlotFree(prisma, doctor.id, scheduledDate, patient.id);
+  // A walk-in has no slot of its own, so it can never clash with one.
+  if (!walkIn) await assertSlotFree(prisma, doctor.id, scheduledDate, patient.id);
 
   const createMeet = async () =>
     appointmentType === 'ONLINE'
@@ -419,7 +418,16 @@ export async function bookAppointment({
       // Serialise all bookings for this doctor + slot. Without this, concurrent requests
       // can all pass the conflict check before any of them inserts.
       await lockSlot(tx, doctor.id, scheduledDate);
-      await assertSlotFree(tx, doctor.id, scheduledDate, patient.id);
+      if (!walkIn) await assertSlotFree(tx, doctor.id, scheduledDate, patient.id);
+      if (maxUnpaid !== undefined) {
+        await lockKey(tx, `unpaid:${patient.id}`);
+        const waiting = await tx.appointment.count({
+          where: { patientId: patient.id, status: 'SCHEDULED', appointmentType: 'OFFLINE', paidAt: null, scheduledAt: { gt: now } },
+        });
+        if (waiting >= maxUnpaid) {
+          throw new BookingError(`You already have ${maxUnpaid} clinic visits to pay for. Pay online for this one, or call the clinic.`, 409);
+        }
+      }
 
       // Generate unique 7-character Booking ID (e.g. ABC123X)
       let bookingCode = generateBookingCode();
@@ -494,8 +502,8 @@ export async function bookAppointment({
     timeZone: 'Asia/Kolkata',
   });
 
-  // Trigger automated SMS notifications
-  await sendAppointmentAlerts({
+  // The visit is saved, so the person sees it now and the messages go out right after.
+  after(() => sendAppointmentAlerts({
     patientPhone: patient.phoneNumber,
     patientName: patient.name,
     doctorPhone: doctor.user.phoneNumber,
@@ -505,10 +513,17 @@ export async function bookAppointment({
     meetLink,
     clinicAddress: doctor.clinicAddress,
     chiefComplaint,
-  });
+  }).catch((err) => console.error('[Booking messages]', err)));
 
   return appointment;
 }
+
+/** How many unpaid clinic visits one account may have waiting, so nobody can fill the diary for free. */
+const MAX_UNPAID = 3;
+
+/** Books a clinic visit whose fee reception collects on the day. */
+export const bookPayAtClinic = (booking: Omit<Parameters<typeof bookAppointment>[0], 'appointmentType' | 'paid' | 'maxUnpaid'>) =>
+  bookAppointment({ ...booking, appointmentType: 'OFFLINE', maxUnpaid: MAX_UNPAID });
 
 /** The visit the WhatsApp assistant means when someone asks to cancel. */
 export async function latestScheduledVisit({ patientPhone }: { patientPhone: string }) {
@@ -567,4 +582,5 @@ export const confirmedView = (a: Appointment) => ({
   scheduledAt: a.scheduledAt,
   meetLink: a.meetLink,
   tokenNumber: a.tokenNumber,
+  feeDue: a.appointmentType === 'OFFLINE' && !a.paidAt,
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, Plus } from 'lucide-react';
 import Dialog from '@/components/dialog';
 import { METHOD, openBill } from '@/components/chemist/bits';
 import MedicinePicker from '@/components/chemist/medicine-picker';
@@ -41,41 +41,51 @@ export default function Give({ rx, onSold, onFailed, onChanged }: { rx: RxDetail
     Object.fromEntries(rx.items.map((i) => [i.id, { on: false, medicine: i.match, quantity: suggest(i, i.match) }]))
   );
   const [picking, setPicking] = useState<Item | null>(null);
+  // Medicines given that are not on the prescription. Walk-in or an extra item the patient asks for.
+  const [extras, setExtras] = useState<{ id: string; medicine: StockItem; quantity: string; on: boolean }[]>([]);
+  const [pickingExtra, setPickingExtra] = useState(false);
   const [paying, setPaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const setExtra = (id: string, patch: { on?: boolean; quantity?: string }) => {
+    setError(null);
+    setExtras((list) => list.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  };
   const set = (id: string, patch: Partial<Line>) => {
     setError(null);
     setLines((l) => ({ ...l, [id]: { ...l[id], ...patch } }));
   };
 
-  // Lines that use the same medicine share its stock, so they are priced in order.
+  // Prescribed lines first, then extra medicines. Lines that use the same medicine share its stock, so they are priced in order.
+  const sheet = [
+    ...rx.items.map((i) => ({ id: i.id, item: i as Item | null, name: i.name, on: lines[i.id].on, medicine: lines[i.id].medicine, quantity: lines[i.id].quantity })),
+    ...extras.map((x) => ({ id: x.id, item: null as Item | null, name: x.medicine.name, on: x.on, medicine: x.medicine as StockItem | null, quantity: x.quantity })),
+  ];
   const left = new Map<string, StockItem['batches']>();
   const priced = new Map<string, number | null>();
-  for (const i of rx.items) {
-    const { on, medicine, quantity } = lines[i.id];
-    if (!medicine || !Number(quantity)) continue;
-    const batches = (left.get(medicine.id) ?? medicine.batches).map((b) => ({ ...b }));
-    const parts = allocate(batches, Number(quantity), month);
-    priced.set(i.id, parts ? parts.reduce((sum, p) => sum + p.amount, 0) : null);
-    if (on && parts) {
+  for (const l of sheet) {
+    if (!l.medicine || !Number(l.quantity)) continue;
+    const batches = (left.get(l.medicine.id) ?? l.medicine.batches).map((b) => ({ ...b }));
+    const parts = allocate(batches, Number(l.quantity), month);
+    priced.set(l.id, parts ? parts.reduce((sum, p) => sum + p.amount, 0) : null);
+    if (l.on && parts) {
       for (const p of parts) p.batch.quantity -= p.quantity;
-      left.set(medicine.id, batches);
+      left.set(l.medicine.id, batches);
     }
   }
 
-  const ticked = rx.items.filter((i) => lines[i.id].on);
+  const ticked = sheet.filter((l) => l.on);
   const canTick = (i: Item) => Boolean(lines[i.id].medicine && inStock(lines[i.id].medicine!.batches, month));
   const pending = rx.items.filter((i) => !i.given && canTick(i));
   const all = pending.length > 0 && pending.every((i) => lines[i.id].on);
-  const total = ticked.reduce((sum, i) => sum + (priced.get(i.id) ?? 0), 0);
+  const total = ticked.reduce((sum, l) => sum + (priced.get(l.id) ?? 0), 0);
 
   const checkout = () => {
-    const noCount = ticked.find((i) => !Number(lines[i.id].quantity));
-    const short = ticked.find((i) => priced.get(i.id) === null);
-    if (noCount) return setError(`Enter how many of ${lines[noCount.id].medicine!.name} to give.`);
-    if (short) return setError(`There is not enough ${lines[short.id].medicine!.name} in stock. Lower the quantity or choose another.`);
+    const noCount = ticked.find((l) => !Number(l.quantity));
+    const short = ticked.find((l) => priced.get(l.id) === null);
+    if (noCount) return setError(`Enter how many of ${noCount.medicine!.name} to give.`);
+    if (short) return setError(`There is not enough ${short.medicine!.name} in stock. Lower the quantity or choose another.`);
     setError(null);
     setPaying(true);
   };
@@ -89,7 +99,7 @@ export default function Give({ rx, onSold, onFailed, onChanged }: { rx: RxDetail
           revision: rx.revision,
           seen: rx.seen,
           paymentMethod,
-          lines: ticked.map((i) => ({ itemId: i.id, medicineId: lines[i.id].medicine!.id, quantity: Number(lines[i.id].quantity) })),
+          lines: ticked.map((l) => ({ itemId: l.item ? l.id : null, medicineId: l.medicine!.id, quantity: Number(l.quantity) })),
         },
       });
       onSold(bill);
@@ -207,6 +217,61 @@ export default function Give({ rx, onSold, onFailed, onChanged }: { rx: RxDetail
           })}
         </ul>
 
+        {extras.length ? (
+          <ul className="divide-y divide-line border-t border-line">
+            {extras.map((x) => {
+              const stock = inStock(x.medicine.batches, month);
+              const price = priced.get(x.id);
+              return (
+                <li key={x.id} className={`grid grid-cols-[20px_minmax(0,1fr)] gap-x-3 gap-y-3 px-5 py-4 sm:grid-cols-[20px_minmax(0,1fr)_88px_80px] ${x.on ? 'bg-accent-wash/50' : ''}`}>
+                  <span className="pt-0.5">
+                    <Tick
+                      checked={x.on}
+                      disabled={!stock}
+                      label={`Give ${x.medicine.name}`}
+                      onChange={(on) => setExtra(x.id, { on })}
+                    />
+                  </span>
+                  <div>
+                    <p className="font-medium">{x.medicine.name}</p>
+                    <p className="text-sm text-soft">Not on the prescription</p>
+                    <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                      <span className={stock ? 'tabular-nums text-soft' : 'text-warn'}>{stock ? `${countOf(stock, x.medicine.form)} in stock` : 'Out of stock'}</span>
+                      <button type="button" className="cursor-pointer font-medium text-accent underline-offset-4 hover:underline" onClick={() => {
+                          setError(null);
+                          setExtras((list) => list.filter((e) => e.id !== x.id));
+                        }}>
+                        Remove
+                      </button>
+                    </p>
+                  </div>
+                  {stock ? (
+                    <div className="flex items-start gap-4 max-sm:col-start-2 sm:contents">
+                      <label className="max-sm:w-24">
+                        <span className="sr-only">Quantity of {x.medicine.name}</span>
+                        <input
+                          className={`field tabular-nums ${price === null ? 'border-bad' : ''}`}
+                          inputMode="numeric"
+                          placeholder="Qty"
+                          maxLength={4}
+                          value={x.quantity}
+                          onChange={(e) => setExtra(x.id, { quantity: e.target.value.replace(/\D/g, '') })}
+                        />
+                      </label>
+                      <p className="pt-2 text-right font-medium tabular-nums">{price === null ? <span className="text-sm font-normal text-bad">Too many</span> : price ? money(price) : '–'}</p>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        <div className="border-t border-line px-5 py-3">
+          <button type="button" className="btn btn-quiet -ml-2 h-9" onClick={() => setPickingExtra(true)}>
+            <Plus size={16} strokeWidth={1.5} /> Add a medicine not on the prescription
+          </button>
+        </div>
+
         {error ? (
           <p role="alert" className="mx-5 mb-4 rounded-control bg-bad-wash px-3 py-2 text-sm text-bad">
             {error}
@@ -268,15 +333,30 @@ export default function Give({ rx, onSold, onFailed, onChanged }: { rx: RxDetail
           }}
         />
       ) : null}
+      {pickingExtra ? (
+        <MedicinePicker
+          month={month}
+          onClose={() => setPickingExtra(false)}
+          onPick={(medicine) => {
+            setError(null);
+            setExtras((list) =>
+              list.some((x) => x.medicine.id === medicine.id)
+                ? list.map((x) => (x.medicine.id === medicine.id ? { ...x, on: true } : x))
+                : [...list, { id: `extra-${medicine.id}`, medicine, quantity: '1', on: true }]
+            );
+            setPickingExtra(false);
+          }}
+        />
+      ) : null}
       {paying ? (
         <Dialog title={`Collect ${money(total)}`} onClose={() => (busy ? undefined : setPaying(false))}>
           <ul className="divide-y divide-line border-y border-line text-sm">
-            {ticked.map((i) => (
-              <li key={i.id} className="flex justify-between gap-4 py-2 tabular-nums">
+            {ticked.map((l) => (
+              <li key={l.id} className="flex justify-between gap-4 py-2 tabular-nums">
                 <span>
-                  {lines[i.id].medicine!.name} × {lines[i.id].quantity}
+                  {l.medicine!.name} × {l.quantity}
                 </span>
-                <span>{money(priced.get(i.id) ?? 0)}</span>
+                <span>{money(priced.get(l.id) ?? 0)}</span>
               </li>
             ))}
           </ul>

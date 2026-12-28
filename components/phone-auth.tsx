@@ -1,9 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth, type AuthUser } from '@/lib/hooks/use-auth';
 import { toIndianE164 } from '@/lib/auth/phone';
-import { authErrorMessage, cancelPhoneCode, confirmPhoneCode, sendPhoneCode } from '@/lib/auth/phone-code';
+
+// Firebase is large, so it loads with the sign-in form and not with every page.
+const phoneCode = () => import('@/lib/auth/phone-code');
 
 interface Props {
   role: AuthUser['role'];
@@ -26,6 +28,13 @@ export default function PhoneAuth({ role, allowSignup = false, initialMode = 'LO
   // Kept when a verified number turns out to have no account, so the person is not sent a second SMS.
   const [token, setToken] = useState<string | null>(null);
   const signup = mode === 'SIGNUP';
+
+  // Gets the bot check ready while the number is being typed, so the code is sent as soon as they ask.
+  useEffect(() => {
+    phoneCode()
+      .then((m) => m.preparePhoneCode())
+      .catch(() => {}); // sending tries again and shows any error
+  }, []);
 
   const finish = async (idToken: string, asSignup: boolean) => {
     const res = await fetch(asSignup ? '/api/auth/signup' : '/api/auth/session', {
@@ -52,6 +61,7 @@ export default function PhoneAuth({ role, allowSignup = false, initialMode = 'LO
     setError(null);
     setBusy(true);
     try {
+      const { sendPhoneCode, confirmPhoneCode } = await phoneCode();
       if (token) {
         await finish(token, true);
       } else if (step === 'PHONE') {
@@ -64,14 +74,18 @@ export default function PhoneAuth({ role, allowSignup = false, initialMode = 'LO
         await finish(await confirmPhoneCode(code), signup);
       }
     } catch (err) {
-      setError(authErrorMessage(err));
+      setError(await phoneCode().then((m) => m.authErrorMessage(err), () => 'No connection. Check your internet and try again.'));
     } finally {
       setBusy(false);
     }
   };
 
   const restart = () => {
-    cancelPhoneCode();
+    void phoneCode().then((m) => {
+      m.cancelPhoneCode();
+      return m.preparePhoneCode();
+    }).catch(() => {});
+    if (token) setMode(initialMode);
     setToken(null);
     setStep('PHONE');
     setError(null);
@@ -142,7 +156,7 @@ export default function PhoneAuth({ role, allowSignup = false, initialMode = 'LO
       </button>
 
       {step === 'CODE' || token ? (
-        <button type="button" className="btn btn-quiet w-full" onClick={restart}>
+        <button type="button" className="btn btn-quiet w-full" disabled={busy} onClick={restart}>
           Use a different number
         </button>
       ) : allowSignup ? (
@@ -150,6 +164,7 @@ export default function PhoneAuth({ role, allowSignup = false, initialMode = 'LO
           {signup ? 'Already registered?' : 'First visit?'}{' '}
           <button
             type="button"
+            disabled={busy}
             className="cursor-pointer font-medium text-accent underline-offset-4 hover:underline"
             onClick={() => {
               setMode(signup ? 'LOGIN' : 'SIGNUP');

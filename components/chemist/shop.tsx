@@ -1,5 +1,7 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import { useEffect, useState } from 'react';
 import { Note } from '@/components/chemist/bits';
 import { api, errorText } from '@/lib/api';
@@ -29,7 +31,8 @@ export default function Shop() {
       <p className="mt-1 text-soft">Printed at the top of every bill.</p>
       {shop ? (
         <form
-          className="panel mt-6 space-y-4 p-6"
+          className="panel mt-6 p-6"
+          onChange={() => setNote(null)}
           onSubmit={async (e) => {
             e.preventDefault();
             setBusy(true);
@@ -43,6 +46,7 @@ export default function Shop() {
             setBusy(false);
           }}
         >
+          <fieldset disabled={busy} className="space-y-4">
           {FIELDS.map(([k, label, max]) => (
             <label key={k} className="block">
               <span className="label">{label}</span>
@@ -52,8 +56,11 @@ export default function Shop() {
           <button className="btn btn-primary" disabled={busy}>
             Save
           </button>
+          </fieldset>
         </form>
-      ) : null}
+      ) : note?.bad ? null : (
+        <Loader text="Getting shop details ready…" />
+      )}
       <Note note={note} />
     </div>
   );

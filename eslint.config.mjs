@@ -10,6 +10,9 @@ const eslintConfig = defineConfig([
     // Default ignores of eslint-config-next:
     ".next/**",
     ".next.nosync/**",
+    ".next.test.nosync/**",
+    "tests/playwright-report/**",
+    "tests/test-results/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import BirthDate from '@/components/birth-date';
-import Dialog from '@/components/dialog';
+import Dialog, { CloseButton } from '@/components/dialog';
 import Segmented from '@/components/segmented';
 import SlotPicker from '@/components/slot-picker';
 import { VitalsFields } from '@/components/staff/visit-bits';
@@ -31,6 +31,7 @@ export default function BookDialog({
   const [family, setFamily] = useState(false);
   const [arrived, setArrived] = useState(Boolean(freedSlot && freedSlot.type === 'OFFLINE'));
   const [vitals, setVitals] = useState<Partial<Record<keyof Vitals, string>>>({});
+  const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm({ ...form, [key]: e.target.value });
@@ -60,6 +61,7 @@ export default function BookDialog({
       onBooked(appointment);
     } catch (err) {
       setError(errorText(err));
+      setVersion((v) => v + 1); // the time may have just gone to someone else
       setBusy(false);
     }
   };
@@ -74,6 +76,7 @@ export default function BookDialog({
             onChange={(m) => {
               setMode(m);
               setSlot(null);
+              setError(null);
             }}
             options={[
               { value: 'WALK_IN', label: 'Walk-in now' },
@@ -128,7 +131,10 @@ export default function BookDialog({
           </label>
         </div>
 
-        {mode !== 'WALK_IN' && !freedSlot ? <SlotPicker key={mode} type={mode} value={slot} onChange={setSlot} showPastToday /> : null}
+        {mode !== 'WALK_IN' && !freedSlot ? <SlotPicker key={mode} type={mode} value={slot} onChange={(s) => {
+          setSlot(s);
+          if (s) setError(null);
+        }} showPastToday version={version} /> : null}
         {mode === 'OFFLINE' && slotIsToday ? (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="size-4 accent-accent" checked={arrived} onChange={(e) => setArrived(e.target.checked)} />
@@ -149,9 +155,7 @@ export default function BookDialog({
           </p>
         ) : null}
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Close
-          </button>
+          <CloseButton />
           <button className="btn btn-primary" disabled={busy}>
             {busy
               ? 'Saving…'

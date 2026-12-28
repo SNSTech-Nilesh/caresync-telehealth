@@ -1,5 +1,7 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Search } from 'lucide-react';
 import DayBar from '@/components/chemist/day-bar';
@@ -22,7 +24,12 @@ export default function Counter() {
   const [date, setDate] = useState(clinicDate);
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
-  const [rows, setRows] = useState<RxRow[] | null>(null);
+  const [loaded, setLoaded] = useState<{ view: string; rows: RxRow[] } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  // One day's list is never shown under another day's heading.
+  const view = query ? 'search' : date;
+  const rows = loaded?.view === view ? loaded.rows : null;
+  const [listReads, setListReads] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [rx, setRx] = useState<RxDetail | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -30,6 +37,7 @@ export default function Counter() {
   const [bill, setBill] = useState<Bill | null>(null);
   const listTurn = useRef(0);
   const rxTurn = useRef(0);
+  const rxOpen = useRef<string | null>(null);
 
   useEffect(() => {
     const id = setTimeout(() => setQuery(search.trim()), 250);
@@ -40,15 +48,17 @@ export default function Counter() {
     const turn = ++listTurn.current;
     try {
       const r = await api<{ prescriptions: RxRow[] }>(`/api/chemist/prescriptions?${query ? `q=${encodeURIComponent(query)}` : `date=${date}`}`);
-      if (listTurn.current === turn) setRows(r.prescriptions);
+      if (listTurn.current !== turn) return;
+      setLoaded({ view, rows: r.prescriptions });
+      setFailed(null);
     } catch (err) {
-      if (listTurn.current === turn) setNote({ text: errorText(err), bad: true });
+      if (listTurn.current === turn) setFailed(errorText(err));
     }
-  }, [date, query]);
+  }, [date, query, view]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state is set after the response
     void loadList();
-  }, [loadList]);
+  }, [loadList, listReads]);
   usePoll(loadList, 15_000);
 
   const loadRx = useCallback(async (id: string) => {
@@ -69,14 +79,15 @@ export default function Counter() {
 
   const open = (id: string | null) => {
     rxTurn.current++;
+    rxOpen.current = id;
     setOpenId(id);
     setRx(null);
     setNote(null);
     setBill(null);
   };
   const refresh = () => {
-    if (openId) void loadRx(openId);
-    void loadList();
+    if (rxOpen.current) void loadRx(rxOpen.current); // they may have opened another one meanwhile
+    setListReads((n) => n + 1);
   };
 
   const order: RxState[] = ['WAITING', 'PARTLY', 'DONE'];
@@ -87,7 +98,7 @@ export default function Counter() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <DayBar date={date} onChange={(d) => { setDate(d); setRows(null); open(null); }} title={query ? 'Search results' : undefined} />
+        <DayBar date={date} onChange={(d) => { setDate(d); setSearch(''); setQuery(''); open(null); }} title={query ? 'Search results' : undefined} />
         <label className="relative w-full sm:w-80">
           <span className="sr-only">Search by name, mobile or prescription number</span>
           <Search size={18} strokeWidth={1.5} className="absolute left-3 top-2.5 text-muted" />
@@ -98,8 +109,9 @@ export default function Counter() {
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
         <section className={`panel overflow-hidden ${openId ? 'max-lg:hidden' : ''}`} aria-label="Prescriptions">
           {query ? null : <p className="border-b border-line px-4 py-3 text-sm text-soft">{waiting} waiting</p>}
+          {failed ? <p className="border-b border-line bg-bad-wash px-4 py-3 text-sm text-bad">{failed}</p> : null}
           {!shown ? (
-            <p className="px-4 py-6 text-soft">Loading…</p>
+            failed ? null : <Loader text="Getting prescriptions ready…" />
           ) : !shown.length ? (
             <p className="px-4 py-6 text-soft">
               {query ? 'No prescriptions match that search.' : 'No prescriptions on this day. They appear here as soon as the doctor sends them.'}
@@ -112,7 +124,7 @@ export default function Counter() {
                     type="button"
                     aria-current={openId === r.id ? 'true' : undefined}
                     className={`block w-full cursor-pointer px-4 py-3 text-left transition-colors duration-150 ${openId === r.id ? 'bg-accent-wash' : 'hover:bg-raised'}`}
-                    onClick={() => open(r.id)}
+                    onClick={() => (openId === r.id && rx ? undefined : open(r.id))}
                   >
                     <span className="flex items-baseline justify-between gap-3">
                       <span className={`truncate font-medium ${r.state === 'DONE' ? 'text-soft' : ''}`}>{r.patientName}</span>
@@ -154,21 +166,24 @@ export default function Counter() {
               key={`${rx.id}-${rx.revision}-${rx.seen}-${reads}`}
               rx={rx}
               onSold={(b) => {
-                setNote(null);
-                setBill(b);
+                if (rxOpen.current === rx.id) {
+                  setNote(null);
+                  setBill(b);
+                }
                 refresh();
               }}
               onFailed={async (text) => {
+                setListReads((n) => n + 1);
+                if (rxOpen.current !== rx.id) return setNote({ text: `${rx.patientName}: ${text}`, bad: true });
                 setBill(null);
                 setNote({ text, bad: true });
-                void loadList();
                 await loadRx(rx.id);
                 setReads((n) => n + 1);
               }}
               onChanged={refresh}
             />
           ) : openId ? (
-            note?.bad ? null : <p className="panel p-6 text-soft">Loading…</p>
+            note?.bad ? null : <Loader text="Getting prescriptions ready…" />
           ) : (
             <p className="panel p-6 text-soft">Choose a prescription from the list to give its medicines.</p>
           )}

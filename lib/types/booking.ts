@@ -34,6 +34,8 @@ export interface ConfirmedBooking {
   scheduledAt: string;
   meetLink: string | null;
   tokenNumber: number | null;
+  /** A clinic visit whose fee reception still has to collect. */
+  feeDue: boolean;
 }
 
 /** A time held while the patient pays: in Razorpay's window on the site, or through a link reception sent. */

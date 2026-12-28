@@ -49,12 +49,12 @@ export async function holdSlot(input: RequestInput): Promise<BookingRequest> {
   if (recent >= 10) throw new BookingError('Too many tries in the last hour. Please call the clinic to book.', 429);
 
   return prisma.$transaction(async (tx) => {
+    await lockSlot(tx, doctor.id, scheduledAt); // first, as every other booking does, so two can never wait for each other
     // One person holds one time for each patient, so choosing again lets the earlier time go.
     await tx.bookingRequest.updateMany({
       where: { patientId, patientName: { equals: patientName, mode: 'insensitive' }, status: 'OPEN' },
       data: { status: 'REPLACED', heldUntil: new Date() },
     });
-    await lockSlot(tx, doctor.id, scheduledAt);
     await assertSlotFree(tx, doctor.id, scheduledAt);
     return tx.bookingRequest.create({
       data: {

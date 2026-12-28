@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { handle, requireUser } from '@/lib/auth/session';
 import { syncDue } from '@/lib/services/payment-service';
@@ -8,7 +8,8 @@ import { leadDoctorId, leadState } from '@/lib/services/leads';
 export async function GET(req: NextRequest) {
   return handle('Leads GET', async () => {
     const user = await requireUser(req, 'RECEPTIONIST', 'DOCTOR');
-    await syncDue();
+    // Asking Razorpay takes seconds, so the list opens first. What it finds shows at the next refresh.
+    after(() => syncDue());
     const doctorId = await leadDoctorId(user);
     const [rows, refunds] = await Promise.all([
       prisma.bookingRequest.findMany({

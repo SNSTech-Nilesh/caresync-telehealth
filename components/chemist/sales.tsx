@@ -1,5 +1,7 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import DayBar from '@/components/chemist/day-bar';
 import { METHOD, Note, openBill } from '@/components/chemist/bits';
@@ -11,7 +13,9 @@ import type { Bill, PayMethod } from '@/lib/chemist/types';
 
 export default function Sales() {
   const [date, setDate] = useState(clinicDate);
-  const [bills, setBills] = useState<Bill[] | null>(null);
+  const [loaded, setLoaded] = useState<{ date: string; bills: Bill[] } | null>(null);
+  const bills = loaded?.date === date ? loaded.bills : null;
+  const [reads, setReads] = useState(0);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const latest = useRef(0);
@@ -20,7 +24,7 @@ export default function Sales() {
     const turn = ++latest.current;
     try {
       const r = await api<{ bills: Bill[] }>(`/api/chemist/sales?date=${date}`);
-      if (latest.current === turn) setBills(r.bills);
+      if (latest.current === turn) setLoaded({ date, bills: r.bills });
     } catch (err) {
       if (latest.current === turn) setNote({ text: errorText(err), bad: true });
     }
@@ -28,7 +32,7 @@ export default function Sales() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the server; state is set after the response
     void load();
-  }, [load]);
+  }, [load, reads]);
 
   const cancel = async (b: Bill) => {
     if (!confirm(`Cancel bill ${b.number} and put its medicines back in stock? Return ${money(b.total)} to the patient.`)) return;
@@ -40,7 +44,7 @@ export default function Sales() {
       setNote({ text: errorText(err), bad: true });
     }
     setBusy(false);
-    void load();
+    setReads((n) => n + 1); // the day on screen now, which may have changed
   };
 
   const live = (bills ?? []).filter((b) => !b.cancelledAt);
@@ -49,7 +53,7 @@ export default function Sales() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <DayBar date={date} onChange={(d) => { setDate(d); setBills(null); setNote(null); }} />
+        <DayBar date={date} onChange={(d) => { setDate(d); setNote(null); }} />
       </div>
       <Note note={note} />
       <dl className="panel mt-6 flex flex-wrap gap-x-12 gap-y-4 p-5 tabular-nums">
@@ -107,7 +111,7 @@ export default function Sales() {
           </tbody>
         </table>
         {!bills ? (
-          <p className="px-4 py-8 text-soft">{note?.bad ? 'Could not load the bills.' : 'Loading…'}</p>
+          note?.bad ? <p className="px-4 py-8 text-soft">Could not load the bills.</p> : <Loader text="Getting bills ready…" />
         ) : !bills.length ? (
           <p className="px-4 py-8 text-soft">No bills on this day.</p>
         ) : null}

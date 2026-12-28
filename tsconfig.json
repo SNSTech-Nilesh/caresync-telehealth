@@ -30,7 +30,9 @@
     ".next/dev/types/**/*.ts",
     ".next.nosync/types/**/*.ts",
     ".next.nosync/dev/types/**/*.ts",
+    ".next.test.nosync/types/**/*.ts",
+    ".next.test.nosync/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "tests"]
 }

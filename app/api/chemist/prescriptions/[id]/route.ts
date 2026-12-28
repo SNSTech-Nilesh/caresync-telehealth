@@ -43,7 +43,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         doctorName: rx.doctor.fullName,
         items: rx.items.map(({ prescriptionId: _rx, position: _pos, ...i }) => ({
           ...i,
-          given: given.get(i.name) ?? 0,
+          given: given.get(i.id) ?? 0,
           match: stock.find((m) => m.id === matchId(i.name)) ?? null,
         })),
         bills,

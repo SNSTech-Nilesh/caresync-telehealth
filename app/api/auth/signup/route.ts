@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { verifyFirebasePhone } from '@/lib/auth/verify-request';
-import { withSession } from '@/lib/auth/session';
+import { ApiError, readJson, withSession } from '@/lib/auth/session';
 import { toAuthPayload } from '@/lib/auth/user-payload';
 
 /**
@@ -18,9 +18,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { name, role = 'PATIENT' } = await req.json();
+    const { name, role = 'PATIENT' } = await readJson(req);
 
-    if (!name || !String(name).trim()) {
+    const fullName = typeof name === 'string' ? name.trim().slice(0, 100) : '';
+    if (!fullName) {
       return NextResponse.json({ error: 'Full name is required' }, { status: 400 });
     }
     // Public sign-up is for patients only. Doctor and reception accounts are created by the clinic.
@@ -34,7 +35,6 @@ export async function POST(req: NextRequest) {
     const phoneNumber = verified.phoneNumber;
     const existing = await prisma.user.findUnique({
       where: { phoneNumber },
-      include: { doctorProfile: true },
     });
 
     if (existing && existing.role !== role) {
@@ -46,24 +46,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const user = existing
-      ? await prisma.user.update({
-          where: { id: existing.id },
-          data: { name: String(name).trim() },
-          include: { doctorProfile: true },
-        })
-      : await prisma.user.create({
-          data: { phoneNumber, name: String(name).trim(), role },
-          include: { doctorProfile: true },
-        });
-
-    const fresh = await prisma.user.findUniqueOrThrow({
-      where: { id: user.id },
-      include: { doctorProfile: true },
+    // An upsert, so pressing the button twice still makes one account.
+    const { id } = await prisma.user.upsert({
+      where: { phoneNumber },
+      create: { phoneNumber, name: fullName, role },
+      update: { name: fullName },
     });
+    const fresh = await prisma.user.findUniqueOrThrow({ where: { id }, include: { doctorProfile: true } });
 
-    return await withSession(NextResponse.json({ success: true, user: await toAuthPayload(fresh) }), fresh.id);
+    return await withSession(NextResponse.json({ success: true, user: toAuthPayload(fresh) }), fresh.id);
   } catch (error) {
+    if (error instanceof ApiError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error('[Sign Up Error]:', error);
     return NextResponse.json({ error: 'Failed to complete registration' }, { status: 500 });
   }

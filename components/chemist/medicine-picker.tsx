@@ -1,5 +1,7 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import { useEffect, useState } from 'react';
 import Dialog from '@/components/dialog';
 import { api, errorText } from '@/lib/api';
@@ -7,7 +9,7 @@ import { countOf, inStock } from '@/lib/chemist/medicine';
 import type { StockItem } from '@/lib/chemist/types';
 
 /** Chooses a stocked medicine by hand when the prescribed name has no exact match. */
-export default function MedicinePicker({ prescribed, month, onPick, onClose }: { prescribed: string; month: string; onPick: (m: StockItem) => void; onClose: () => void }) {
+export default function MedicinePicker({ prescribed, month, onPick, onClose }: { prescribed?: string; month: string; onPick: (m: StockItem) => void; onClose: () => void }) {
   const [stock, setStock] = useState<StockItem[] | null>(null);
   const [q, setQ] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -20,9 +22,15 @@ export default function MedicinePicker({ prescribed, month, onPick, onClose }: {
   const found = (stock ?? []).filter((m) => inStock(m.batches, month) && words.every((w) => m.name.toLowerCase().includes(w)));
 
   return (
-    <Dialog title="Choose from stock" onClose={onClose}>
+    <Dialog title="Choose from stock" askFirst={false} onClose={onClose}>
       <p className="mb-4 text-soft">
-        Prescribed: <span className="font-medium text-ink">{prescribed}</span>
+        {prescribed ? (
+          <>
+            Prescribed: <span className="font-medium text-ink">{prescribed}</span>
+          </>
+        ) : (
+          'Any medicine in stock can be given.'
+        )}
       </p>
       <input className="field" type="search" autoFocus aria-label="Search stock" placeholder="Search medicines" value={q} onChange={(e) => setQ(e.target.value)} />
       <ul className="mt-3 max-h-80 divide-y divide-line overflow-y-auto border-y border-line">
@@ -35,7 +43,8 @@ export default function MedicinePicker({ prescribed, month, onPick, onClose }: {
           </li>
         ))}
         {stock && !found.length ? <li className="px-2 py-4 text-soft">Nothing in stock matches. Add it under Stock first.</li> : null}
-        {!stock ? <li className="px-2 py-4 text-soft">{error ?? 'Loading…'}</li> : null}
+        {!stock && !error ? <li><Loader text="Getting medicines ready…" /></li> : null}
+        {error ? <li className="px-2 py-4 text-soft">{error}</li> : null}
       </ul>
     </Dialog>
   );

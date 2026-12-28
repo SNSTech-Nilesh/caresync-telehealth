@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import SiteHeader from '@/components/site-header';
+import StaffLinks from '@/components/site/staff-links';
 import AuthDialog from '@/components/auth-dialog';
 
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
@@ -23,15 +24,7 @@ export default function SiteLayout({ children }: { children: React.ReactNode }) 
             <Link href="/#questions" className="hover:text-white">
               Questions
             </Link>
-            <Link href="/doctor" className="hover:text-white">
-              Doctor sign in
-            </Link>
-            <Link href="/reception" className="hover:text-white">
-              Reception sign in
-            </Link>
-            <Link href="/chemist" className="hover:text-white">
-              Chemist sign in
-            </Link>
+            <StaffLinks />
           </nav>
         </div>
       </footer>

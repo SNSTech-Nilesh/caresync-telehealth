@@ -1,5 +1,7 @@
 'use client';
 
+import Loader from '@/components/loader';
+
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { api, errorText } from '@/lib/api';
@@ -40,7 +42,11 @@ export default function Earnings() {
         setData(d);
         setError(null);
       })
-      .catch((err) => active && setError(errorText(err)));
+      .catch((err) => {
+        if (!active) return;
+        setData(null); // another month's figures do not belong here
+        setError(errorText(err));
+      });
     return () => {
       active = false;
     };
@@ -63,7 +69,7 @@ export default function Earnings() {
       </div>
       {error ? <p className="mt-4 text-bad">{error}</p> : null}
       {!data ? (
-        <p className="mt-8 text-soft">{error ? '' : 'Loading…'}</p>
+        <p className="mt-8 text-soft">{error ? null : <Loader text="Working out earnings…" />}</p>
       ) : (
         <div className={data.month === month ? '' : 'opacity-50'}>
           <section className="panel mt-6 p-6">

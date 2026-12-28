@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 import { ApiError, handle, requireUser } from '@/lib/auth/session';
-import { clinicDate, clinicDayBounds } from '@/lib/clinic-time';
+import { clinicDate, clinicDayBounds, isDate } from '@/lib/clinic-time';
 import { patientNameOf, RX_SELECT, stateOf } from '@/lib/chemist/server';
 
 /** Sent prescriptions that have medicines: one day's, or a search over all of them by name, mobile or number. */
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
     await requireUser(req, 'CHEMIST');
     const q = (req.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 100);
     const date = req.nextUrl.searchParams.get('date') || clinicDate();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) throw new ApiError('Choose a valid date.');
+    if (!isDate(date)) throw new ApiError('Choose a valid date.');
 
     let find: Prisma.PrescriptionWhereInput;
     if (q) {

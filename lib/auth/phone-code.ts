@@ -22,18 +22,32 @@ function resetVerifier() {
   verifierContainer = null;
 }
 
-/** Sends an SMS code to an E.164 number (e.g. +919876543210). */
-export async function sendPhoneCode(e164: string): Promise<void> {
-  const auth = getFirebaseAuth();
+function getVerifier() {
   if (!verifier) {
     // Invisible reCAPTCHA is required by Firebase to send SMS (bot protection).
     verifierContainer = document.createElement('div');
     verifierContainer.id = 'caresync-recaptcha';
     document.body.appendChild(verifierContainer);
-    verifier = new RecaptchaVerifier(auth, verifierContainer, { size: 'invisible' });
+    verifier = new RecaptchaVerifier(getFirebaseAuth(), verifierContainer, { size: 'invisible' });
   }
+  return verifier;
+}
+
+/** Loads the bot check ahead of time. It is the slowest part of sending a code. */
+export async function preparePhoneCode(): Promise<void> {
   try {
-    confirmation = await signInWithPhoneNumber(auth, e164, verifier);
+    await getVerifier().render();
+  } catch (err) {
+    resetVerifier();
+    throw err;
+  }
+}
+
+/** Sends an SMS code to an E.164 number (e.g. +919876543210). */
+export async function sendPhoneCode(e164: string): Promise<void> {
+  const auth = getFirebaseAuth();
+  try {
+    confirmation = await signInWithPhoneNumber(auth, e164, getVerifier());
   } catch (err) {
     // A failed reCAPTCHA or send leaves the verifier unusable; rebuild it on the next attempt.
     resetVerifier();

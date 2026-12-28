@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
-import { ApiError, handle, requireUser } from '@/lib/auth/session';
+import { ApiError, handle, readJson, requireUser } from '@/lib/auth/session';
 import { clean, thisMonth, wholeNumber } from '@/lib/chemist/server';
 import { FORMS, medicineKey } from '@/lib/chemist/medicine';
 
@@ -16,7 +16,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   return handle('Stock POST', async () => {
     await requireUser(req, 'CHEMIST');
-    const body = await req.json();
+    const body = await readJson(req);
     const name = clean(body.name, 160);
     const batchNo = clean(body.batchNo, 40).toUpperCase();
     const expiry = String(body.expiry ?? '');
@@ -32,9 +32,11 @@ export async function POST(req: NextRequest) {
     if (!(packPrice > 0 && packPrice <= 100_000_000)) throw new ApiError('Enter the MRP of one pack.');
 
     const key = medicineKey(name);
-    const known = (await prisma.medicine.findMany({ select: { id: true, name: true } })).find((m) => medicineKey(m.name) === key);
     const quantity = packs * unitsPerPack;
-    await prisma.$transaction(async (tx) => {
+    const saved = await prisma.$transaction(async (tx) => {
+      // One delivery of a medicine is saved at a time, so a new medicine is never created twice.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`stock:${key}`}))`;
+      const known = (await tx.medicine.findMany({ select: { id: true, name: true } })).find((m) => medicineKey(m.name) === key);
       const medicine = known
         ? await tx.medicine.update({ where: { id: known.id }, data: { lowAt } })
         : await tx.medicine.create({ data: { name, form: body.form, lowAt } });
@@ -44,7 +46,8 @@ export async function POST(req: NextRequest) {
       }
       if (same) await tx.medicineBatch.update({ where: { id: same.id }, data: { quantity: { increment: quantity } } });
       else await tx.medicineBatch.create({ data: { medicineId: medicine.id, batchNo, expiry, unitsPerPack, packPrice, quantity } });
+      return medicine;
     });
-    return NextResponse.json({ name: known?.name ?? name, quantity });
+    return NextResponse.json({ name: saved.name, form: saved.form, quantity });
   });
 }

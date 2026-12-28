@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
-import { ApiError, handle, requireUser } from '@/lib/auth/session';
+import { ApiError, handle, readJson, requireUser } from '@/lib/auth/session';
 import { bookAppointment, confirmedView } from '@/lib/services/booking-service';
 import { closeOldLinks } from '@/lib/services/payment-service';
 import { leadDoctorId } from '@/lib/services/leads';
@@ -12,7 +12,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   return handle('Lead book', async () => {
     const user = await requireUser(req, 'RECEPTIONIST', 'DOCTOR');
     const { id } = await params;
-    const body = await req.json();
+    const body = await readJson(req);
     const lead = await prisma.bookingRequest.findFirst({ where: { id, doctorId: await leadDoctorId(user) }, include: { patient: true } });
     if (!lead) throw new ApiError('Lead not found.', 404);
     if (lead.status !== 'OPEN') throw new ApiError('This person has already booked.', 409);
