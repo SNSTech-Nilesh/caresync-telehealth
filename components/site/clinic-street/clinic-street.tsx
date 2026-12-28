@@ -14,8 +14,18 @@ export default function ClinicStreet({ name, detail }: { name: string; detail: s
     const el = host.current!;
     let gone = false;
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (calm) {
+      // Skip the heavy 3D WebGL scene (EffectComposer + bloom + shadows) when reduced motion is requested,
+      // and show the static signboard instead so low-power devices and headless browsers stay responsive.
+      queueMicrotask(() => {
+        if (!gone) setState('failed');
+      });
+      return () => {
+        gone = true;
+      };
+    }
     const sync = () => {
-      if (!calm && inView.current && !document.hidden) street.current?.play();
+      if (inView.current && !document.hidden) street.current?.play();
       else street.current?.pause();
     };
 
