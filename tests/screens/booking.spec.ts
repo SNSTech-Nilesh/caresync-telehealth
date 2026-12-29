@@ -238,7 +238,7 @@ test.describe('after booking', () => {
     await expect(heading(page, 'Your visit is booked')).toBeVisible();
     answer(page, true);
     await page.locator('#visits').getByRole('button', { name: 'Cancel' }).click();
-    await expect(heading(page, 'Pick a time')).toBeVisible();
+    await expect(heading(page, 'Book a visit')).toBeVisible();
     await expect(page.locator('#visits').getByText('Cancelled')).toBeVisible();
     expect(asked).toHaveLength(1);
     await pick(page, at);
@@ -253,7 +253,7 @@ test.describe('after booking', () => {
     const [v] = await visitsOf(p.id);
     await ok(await reception(), 'PATCH', `/api/appointments/${v.id}`, { status: 'CANCELLED' });
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-    await expect(heading(page, 'Pick a time')).toBeVisible();
+    await expect(heading(page, 'Book a visit')).toBeVisible();
   });
 
   test('a reload shows the visit in the list, not a second confirmation', async ({ open }) => {
@@ -263,7 +263,7 @@ test.describe('after booking', () => {
     await button(page, 'Pay at clinic').click();
     await expect(heading(page, 'Your visit is booked')).toBeVisible();
     await page.reload();
-    await expect(heading(page, 'Pick a time')).toBeVisible();
+    await expect(heading(page, 'Book a visit')).toBeVisible();
     await expect(page.locator('#visits').getByText(/booking code/)).toHaveCount(1);
   });
 
@@ -385,11 +385,11 @@ test.describe('signing in while booking', () => {
     await button(page, 'Pay at clinic').click();
     await expect(heading(page, 'Your visit is booked')).toBeVisible();
     await button(page, 'Sign out').click();
-    await expect(heading(page, 'Pick a time')).toBeVisible();
+    await expect(heading(page, 'Book a visit')).toBeVisible();
     await button(page, 'Sign in').click();
     await signIn(page, (await patient()).phoneNumber);
     await expect(page.getByText('Your visits and prescriptions will appear here after you book.')).toBeVisible();
-    await expect(heading(page, 'Pick a time')).toBeVisible();
+    await expect(heading(page, 'Book a visit')).toBeVisible();
   });
 
   test('staff signed in on the patient site are told to use their own screen', async ({ open }) => {
@@ -449,7 +449,7 @@ test.describe('paying online', () => {
     await payWindow(page);
     await closePayWindow(page);
     await button(page, 'Choose another time').dblclick();
-    await expect(heading(page, 'Pick a time')).toBeVisible();
+    await expect(heading(page, 'Book a visit')).toBeVisible();
     await expect(page.getByLabel(reason)).toHaveValue('Ear ache');
     await day(page, at).click();
     await expect(time(page, at)).toBeEnabled();
@@ -482,11 +482,11 @@ test.describe('paying online', () => {
     await payWindow(page);
     await closePayWindow(page);
     await button(page, 'Sign out').click();
-    await expect(heading(page, 'Pick a time')).toBeVisible();
+    await expect(heading(page, 'Book a visit')).toBeVisible();
     await button(page, 'Sign in').click();
     await signIn(page, (await patient()).phoneNumber);
     await expect(heading(page, 'My visits')).toBeVisible();
-    await expect(heading(page, 'Pick a time')).toBeVisible();
+    await expect(heading(page, 'Book a visit')).toBeVisible();
     await button(page, 'Sign out').click();
     await button(page, 'Sign in').click();
     await signIn(page, p.phoneNumber);
@@ -505,6 +505,6 @@ test.describe('paying online', () => {
     await expect(button(page, 'Pay at clinic')).toHaveCount(0);
     await button(page, /^Pay ₹500/).click();
     await pay(page, order);
-    await expect(page.getByRole('link', { name: 'Open video link' })).toBeVisible();
+    await expect(page.locator('#visits').getByRole('link', { name: 'Join video call' })).toBeVisible();
   });
 });
