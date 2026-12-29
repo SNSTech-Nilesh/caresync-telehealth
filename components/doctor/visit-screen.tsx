@@ -1,6 +1,7 @@
 'use client';
 
 import Loader from '@/components/loader';
+import TestPicker from '@/components/doctor/test-picker';
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -36,6 +37,10 @@ interface Sheet {
 const DOSES = ['0', '½', '1', '1½', '2', '3'];
 const FREE_TEXT = ['SOS', 'At bedtime', 'Once a week', 'Every 4 hours', 'Every 6 hours', 'Every 8 hours', 'Apply twice a day', 'Single dose'];
 let nextKey = 1;
+/** "For" is a whole number of days; the word "days" is added here, so the stored text stays "3 days". */
+const daysOf = (duration: string | null | undefined) => duration?.match(/^\s*(\d{1,3})\b/)?.[1] ?? '';
+const daysText = (typed: string) => (typed.trim() === '' ? '' : `${Math.min(365, Math.max(1, Math.trunc(Number(typed))))} days`);
+
 const row = (m?: Medicine) => ({
   key: nextKey++,
   name: m?.name ?? '',
@@ -339,7 +344,7 @@ export default function VisitScreen({ id }: { id: string }) {
             </div>
 
             <Line label="Tests">
-              <input className="field" value={sheet.investigations} onChange={(e) => edit({ investigations: e.target.value })} />
+              <TestPicker value={sheet.investigations} onChange={(investigations) => edit({ investigations })} />
             </Line>
             <Line label="Advice">
               <textarea className="field" rows={3} value={sheet.advice} onChange={(e) => edit({ advice: e.target.value })} />
@@ -556,10 +561,25 @@ function MedicineRow({ n, m, onChange, onRemove }: { n: number; m: Medicine; onC
               ))}
             </select>
           </label>
-          <label>
-            <span className="label mb-0.5">For</span>
-            <input className="field w-24" maxLength={60} value={m.duration ?? ''} onChange={(e) => onChange({ duration: e.target.value })} />
-          </label>
+          <div>
+            <label className="label mb-0.5" htmlFor={`days-${n}`}>
+              For
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id={`days-${n}`}
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={365}
+                step={1}
+                className="field w-24 tabular-nums"
+                value={daysOf(m.duration)}
+                onChange={(e) => onChange({ duration: daysText(e.target.value) })}
+              />
+              <span className="text-soft">days</span>
+            </div>
+          </div>
           <button type="button" className="btn btn-quiet h-10" onClick={() => onChange({ frequency: doses ? 'SOS' : '1-0-1' })}>
             {doses ? 'Other timing' : 'Morning, noon, night'}
           </button>

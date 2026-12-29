@@ -159,7 +159,7 @@ function Booking({ doctor, user }: { doctor: DoctorProfileView; user: AuthUser |
       <section id="book" className="bg-card">
         <div className="mx-auto max-w-6xl px-6 py-20 lg:py-24">
           <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em] sm:text-[44px] sm:leading-[52px]">
-            {booked && patient ? 'Your visit is booked' : held && patient ? 'Pay to finish booking' : 'Pick a time'}
+            {booked && patient ? 'Your visit is booked' : held && patient ? 'Pay to finish booking' : 'Book a visit'}
           </h2>
 
           {closed ? (
@@ -314,16 +314,13 @@ function Confirmed({ booking, doctor, onAgain }: { booking: ConfirmedBooking; do
         {booking.bookedForName}, {formatDate(start, { weekday: 'long', day: 'numeric', month: 'long' })} at {formatTime(start)}
       </p>
       <p className="mt-3 text-soft">
-        {online ? 'The video link is also saved under My visits.' : 'Show this code at reception when you arrive and you will get your token.'}
+        {online ? 'The video link, change and cancel options are under My visits.' : 'Your booking code, change and cancel options are under My visits.'}
       </p>
-      {!online && booking.bookingCode ? <p className="mt-6 text-[40px] font-semibold leading-none tracking-[0.08em] tabular-nums">{booking.bookingCode}</p> : null}
-      {booking.feeDue ? <p className="mt-6 font-medium">Pay {rupees(doctor.consultationFee)} at reception when you arrive, by cash, UPI or card.</p> : null}
+      {booking.feeDue ? <p className="mt-4 font-medium">Pay {rupees(doctor.consultationFee)} at reception when you arrive, by cash, UPI or card.</p> : null}
       <div className="mt-8 flex flex-wrap gap-3">
-        {online && booking.meetLink ? (
-          <a className="btn btn-primary h-11" href={booking.meetLink} target="_blank" rel="noopener noreferrer">
-            Open video link
-          </a>
-        ) : null}
+        <a className="btn btn-primary h-11" href="#visits">
+          See my visits
+        </a>
         <a className="btn btn-secondary h-11" href={calendar} target="_blank" rel="noopener noreferrer">
           Add to calendar
         </a>
