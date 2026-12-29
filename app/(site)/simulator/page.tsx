@@ -42,7 +42,7 @@ export default function WhatsAppTestPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-6 py-12">
-      <h1 className="text-[28px] font-medium leading-9">Test the WhatsApp assistant</h1>
+      <h1 className="text-[34px] font-medium leading-10">Test the WhatsApp assistant</h1>
       <p className="mt-2 text-soft">Replies come from the live assistant, and times held here are real. A visit is booked once its payment link is paid.</p>
       <label className="mt-6 block max-w-60">
         <span className="label">Patient’s mobile number</span>

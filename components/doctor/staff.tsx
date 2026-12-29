@@ -70,9 +70,9 @@ export default function Staff() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="text-[28px] font-medium leading-9">Staff</h1>
+      <h1 className="text-[34px] font-medium leading-10">Staff</h1>
       <form onSubmit={add} className="panel mt-6 p-6">
-        <h2 className="text-lg font-medium">Add a staff member</h2>
+        <h2 className="text-xl font-medium">Add a staff member</h2>
         <p className="text-sm text-soft">They sign in at {PLACE[role][1]} with this number and an SMS code.{' '}
           {role === 'CHEMIST' ? 'They see medicines and patient contact details, not the diagnosis or your notes.' : 'They cannot see earnings or your notes.'}</p>
         <div className="mt-5">
@@ -104,7 +104,7 @@ export default function Staff() {
         </p>
       </form>
 
-      <h2 className="mb-2 mt-8 text-lg font-medium">Staff access</h2>
+      <h2 className="mb-2 mt-8 text-xl font-medium">Staff access</h2>
       {!staff ? (
         note?.bad ? null : <Loader text="Loading staff…" />
       ) : !staff.length ? (

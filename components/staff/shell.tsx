@@ -41,7 +41,7 @@ export default function StaffShell({ role, children }: { role: keyof typeof PLAC
       <div className="flex min-h-dvh flex-col">
         <div className="mx-auto my-auto w-full max-w-sm px-6 pt-12">
           <Logo suffix={place} />
-          <h1 className="mb-6 mt-10 text-[28px] font-medium leading-9">Sign in</h1>
+          <h1 className="mb-6 mt-10 text-[34px] font-medium leading-10">Sign in</h1>
           {user ? (
             <p className="mb-4 rounded-control bg-warn-wash px-3 py-2 text-sm text-warn">
               {user.name} is signed in, but that is not a {place.toLowerCase()} account. Signing in here will switch accounts.

@@ -1,5 +1,5 @@
 import { clinicDate, formatTime } from '@/lib/clinic-time';
-import { answer, button, db, doctor, expect, getVisit, patient, slot, test, visit } from './lib';
+import { button, db, dialog, doctor, expect, getVisit, patient, slot, test, visit, bookingsOn } from './lib';
 
 test('the medicine "For" is a whole number of days, and tests come from a list or are typed in', async ({ open }) => {
   const p = await patient();
@@ -28,7 +28,7 @@ test('a patient changes a booked visit to a free time, and to a video call', asy
   // Paid online, so it may become a video call.
   const v = await visit(p, { status: 'SCHEDULED', appointmentType: 'OFFLINE', scheduledAt: new Date(await slot()), paidAt: new Date(), paymentMethod: 'RAZORPAY', feeAmount: 500 });
   const page = await open(p, '/');
-  const list = page.locator('#visits');
+  const list = (await bookingsOn(page));
   await list.getByRole('button', { name: 'Change', exact: true }).click();
   await list.getByRole('button', { name: 'Video call', exact: true }).click();
 
@@ -42,15 +42,19 @@ test('a patient changes a booked visit to a free time, and to a video call', asy
   expect((await getVisit(v.id)).scheduledAt.toISOString()).toBe(iso);
 });
 
-test('deleting data asks first, lists what goes, and signs the patient out', async ({ open }) => {
+test('deleting data needs the word DELETE in our own dialog, then the account is removed and the patient is signed out', async ({ open }) => {
   const p = await patient();
   await visit(p, { status: 'COMPLETED', scheduledAt: new Date(Date.now() - 86_400_000), chiefComplaint: 'Old visit' });
-  const page = await open(p, '/');
-  const asked = answer(page, true);
+  const page = await open(p, '/bookings');
   await button(page, 'Delete my account and data').click();
-  await expect.poll(() => asked.length).toBe(1);
-  expect(asked[0]).toContain('1 visit');
-  expect(asked[0]).toContain('cannot be undone');
+  const d = dialog(page);
+  await expect(d).toContainText('within 2 working days');
+  const remove = d.getByRole('button', { name: 'Delete my data', exact: true });
+  await expect(remove).toBeDisabled();
+  await d.getByRole('textbox').fill('delete');
+  await expect(remove).toBeDisabled();
+  await d.getByRole('textbox').fill('DELETE');
+  await remove.click();
   await expect.poll(async () => db.user.findUnique({ where: { id: p.id } })).toBeNull();
-  await expect(page.getByRole('button', { name: 'Delete my account and data', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Sign in to see your bookings')).toBeVisible();
 });

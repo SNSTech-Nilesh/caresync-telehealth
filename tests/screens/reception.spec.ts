@@ -1,5 +1,5 @@
 import { addDays, clinicDate, formatDate, formatTime } from '@/lib/clinic-time';
-import { MEDICINE, answer, button, day, db, dialog, doctor, expect, getVisit, hold, newName, newPhone, ok, patient, prescription, reception, slot, test, time, visit } from './lib';
+import { answer, button, day, db, dialog, doctor, expect, getVisit, hold, MEDICINE, newName, newPhone, ok, patient, prescription, reception, rowAction, slot, test, time, visit } from './lib';
 
 const rowOf = (page: import('@playwright/test').Page, name: string) => page.locator('tbody tr').filter({ hasText: name });
 const roundMinute = (d = new Date()) => new Date(Math.floor(d.getTime() / 60_000) * 60_000);
@@ -120,18 +120,18 @@ test.describe('desk list and checks', () => {
     await expect(row).toBeVisible();
 
     const asked = answer(page, false);
-    await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await (await rowAction(row, 'Cancel visit')).click();
     await expect.poll(() => asked.length).toBe(1);
     expect((await getVisit(v.id)).status).toBe('SCHEDULED');
-    await expect(row.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+    await expect((await rowAction(row, 'Cancel visit'))).toBeVisible();
 
     answer(page, true);
-    await row.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await (await rowAction(row, 'Cancel visit')).click();
     await expect(row.getByText('Cancelled')).toBeVisible();
     await expect(row.getByRole('button', { name: 'Check in', exact: true })).toHaveCount(0);
-    await expect(row.getByRole('button', { name: 'No-show', exact: true })).toHaveCount(0);
-    await expect(row.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
-    await expect(row.getByRole('button', { name: 'Vitals', exact: true })).toHaveCount(0);
+    await expect((await rowAction(row, 'Patient did not come'))).toHaveCount(0);
+    await expect((await rowAction(row, 'Cancel visit'))).toHaveCount(0);
+    await expect((await rowAction(row, 'Record vitals'))).toHaveCount(0);
     expect((await getVisit(v.id)).status).toBe('CANCELLED');
   });
 
@@ -149,7 +149,7 @@ test.describe('desk list and checks', () => {
     await visit(walkIn, { scheduledAt: walkInTime() });
     const page = await open(await reception(), '/reception');
 
-    await rowOf(page, booked.name).getByRole('button', { name: 'No-show', exact: true }).click();
+    await (await rowAction(rowOf(page, booked.name), 'Patient did not come')).click();
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page).getByRole('heading', { name: `Give the ${formatTime(bookedAt)} slot to someone else` })).toBeVisible();
 
@@ -162,7 +162,7 @@ test.describe('desk list and checks', () => {
     const replacement = await db.appointment.findFirstOrThrow({ where: { patientId: nextP.id } });
     expect(replacement.scheduledAt.toISOString()).toBe(bookedAt.toISOString());
 
-    await rowOf(page, walkIn.name).getByRole('button', { name: 'No-show', exact: true }).click();
+    await (await rowAction(rowOf(page, walkIn.name), 'Patient did not come')).click();
     await expect(rowOf(page, walkIn.name).getByText('Did not come')).toBeVisible();
     await page.waitForTimeout(300);
     await expect(dialog(page)).toHaveCount(0);
@@ -174,7 +174,7 @@ test.describe('desk list and checks', () => {
     const page = await open(await reception(), '/reception');
     const row = rowOf(page, p.name);
     await expect(row.getByText('Did not come')).toBeVisible();
-    await row.getByRole('button', { name: 'Arrived late', exact: true }).click();
+    await (await rowAction(row, 'Arrived late, check in')).click();
     await expect(page.getByRole('status').filter({ hasText: `${p.name} has token` })).toBeVisible();
     const saved = await getVisit(v.id);
     expect(saved.status).toBe('CHECKED_IN');
@@ -190,8 +190,8 @@ test.describe('desk list and checks', () => {
     const row = rowOf(page, p.name);
     await expect(row).toBeVisible();
     await expect(row.getByRole('button', { name: 'Check in', exact: true })).toHaveCount(0);
-    await expect(row.getByRole('button', { name: 'No-show', exact: true })).toHaveCount(0);
-    await expect(row.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible();
+    await expect((await rowAction(row, 'Patient did not come'))).toHaveCount(0);
+    await expect((await rowAction(row, 'Cancel visit'))).toBeVisible();
   });
 
   test('printing changes the button to Printed', async ({ open }) => {
@@ -263,7 +263,7 @@ test.describe('fee and vitals dialogs', () => {
     const v = await visit(p, { scheduledAt: roundMinute() });
     const page = await open(await reception(), '/reception');
     const row = rowOf(page, p.name);
-    await row.getByRole('button', { name: 'Vitals', exact: true }).click();
+    await (await rowAction(row, 'Record vitals')).click();
     await ok(await doctor(), 'PATCH', `/api/appointments/${v.id}`, { bloodPressure: '140/90' });
     await dialog(page).getByLabel(/Weight/).fill('72');
     await dialog(page).getByRole('button', { name: 'Save vitals' }).click();
@@ -281,13 +281,13 @@ test.describe('fee and vitals dialogs', () => {
 
     // Untouched dialog closes without asking
     const untouchedAsked = answer(page, false);
-    await row.getByRole('button', { name: 'Vitals', exact: true }).click();
+    await (await rowAction(row, 'Record vitals')).click();
     await dialog(page).getByRole('button', { name: 'Close' }).first().click();
     await expect(dialog(page)).toHaveCount(0);
     expect(untouchedAsked).toHaveLength(0);
 
     // Typed text triggers confirm on cross, outside click, Escape, and double Escape
-    await row.getByRole('button', { name: 'Vitals', exact: true }).click();
+    await (await rowAction(row, 'Record vitals')).click();
     await dialog(page).getByLabel(/Weight/).fill('65');
 
     const askNo = answer(page, false);
@@ -316,7 +316,7 @@ test.describe('fee and vitals dialogs', () => {
     answer(page, true);
     await dialog(page).getByRole('button', { name: 'Close' }).first().click();
     await expect(dialog(page)).toHaveCount(0);
-    await row.getByRole('button', { name: 'Vitals', exact: true }).click();
+    await (await rowAction(row, 'Record vitals')).click();
     await expect(dialog(page).getByLabel(/Weight/)).toHaveValue('');
     await dialog(page).getByRole('button', { name: 'Close' }).first().click();
 
@@ -411,7 +411,7 @@ test.describe('add a patient dialog', () => {
     await expect(row.locator('b')).toHaveCount(0);
 
     await page.route(`**/api/appointments/${v.id}`, (r) => r.fulfill({ status: 500, json: { error: 'Server failed' } }));
-    await row.getByRole('button', { name: 'No-show', exact: true }).click();
+    await (await rowAction(row, 'Patient did not come')).click();
     await expect(page.getByRole('status').filter({ hasText: 'Server failed' })).toBeVisible();
   });
 });

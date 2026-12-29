@@ -78,3 +78,11 @@ test('deleting data: refused while a visit is still to come; otherwise every rec
   expect(await getVisit(kept.id)).toMatchObject({ status: 'SCHEDULED' });
   expect((await call(p, 'GET', '/api/appointments')).status).toBe(401);
 });
+
+test('a visit can not be changed in the last 2 hours before it', async () => {
+  const p = await patient();
+  const soon = new Date(Date.now() + 90 * 60_000);
+  const v = await visit(p, { status: 'SCHEDULED', appointmentType: 'OFFLINE', scheduledAt: soon });
+  await refused(409, /Changes close 2 hours before/, p, 'POST', url(v.id), { scheduledAt: await slot() });
+  expect((await getVisit(v.id)).scheduledAt.toISOString()).toBe(soon.toISOString());
+});

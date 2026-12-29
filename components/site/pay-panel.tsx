@@ -134,7 +134,7 @@ export default function PayPanel({
         <>
           <p className="mt-6 text-lg">Confirming your payment</p>
           <p className="mt-2 text-soft">
-            This usually takes a few seconds. If it takes longer, do not pay again. Your visit will appear under My visits, or the money comes back to you.
+            This usually takes a few seconds. If it takes longer, do not pay again. Your visit will appear under Bookings, or the money comes back to you.
           </p>
         </>
       ) : (

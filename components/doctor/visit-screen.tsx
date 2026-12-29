@@ -236,7 +236,7 @@ export default function VisitScreen({ id }: { id: string }) {
       <header className="flex flex-wrap items-center gap-4">
         {visit.tokenNumber ? <Token n={visit.tokenNumber} /> : null}
         <div className="mr-auto">
-          <h1 className="text-[28px] font-medium leading-9">{visitName(visit)}</h1>
+          <h1 className="text-[34px] font-medium leading-10">{visitName(visit)}</h1>
           <p className="tabular-nums text-soft">
             {[ageSex(visit), mobile(visit.patient.phoneNumber), `${formatDate(visit.scheduledAt)}, ${formatTime(visit.scheduledAt)}`].filter(Boolean).join(' · ')}
           </p>
@@ -284,7 +284,7 @@ export default function VisitScreen({ id }: { id: string }) {
         <section className="panel" aria-label="Prescription">
           <div className="border-b border-line p-6">
             <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg font-medium">Vitals</h2>
+              <h2 className="text-xl font-medium">Vitals</h2>
               {locked ? null : (
                 <button type="button" className="btn btn-quiet h-8" onClick={() => setEditVitals(!editVitals)}>
                   {editVitals ? 'Done' : 'Edit'}
@@ -439,7 +439,7 @@ export default function VisitScreen({ id }: { id: string }) {
 
         <aside className="space-y-6">
           <section className="panel p-5">
-            <h2 className="text-lg font-medium">Notes</h2>
+            <h2 className="text-xl font-medium">Notes</h2>
             <p className="mb-2 text-sm text-soft">Not printed and not shown to reception. The patient can receive them on WhatsApp if they booked there.</p>
             <textarea
               className="field"
@@ -464,7 +464,7 @@ export default function VisitScreen({ id }: { id: string }) {
             ) : null}
           </section>
           <section className="panel p-5">
-            <h2 className="text-lg font-medium">Earlier visits</h2>
+            <h2 className="text-xl font-medium">Earlier visits</h2>
             {history.length ? (
               <div className="mt-3 divide-y divide-line">
                 {history.map((v) => (

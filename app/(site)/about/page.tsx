@@ -45,7 +45,7 @@ async function About() {
     page.languages && ['Speaks', page.languages],
     doctor.registrationNumber && ['Registration no.', doctor.registrationNumber],
   ].filter((f): f is [string, string] => Boolean(f));
-  const heading = 'text-[28px] font-medium leading-9 tracking-[-0.01em] sm:text-[34px] sm:leading-[42px]';
+  const heading = 'text-[34px] font-medium leading-10 tracking-[-0.01em] sm:text-[34px] sm:leading-[42px]';
 
   return (
     <article>

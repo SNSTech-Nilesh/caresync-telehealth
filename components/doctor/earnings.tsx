@@ -58,7 +58,7 @@ export default function Earnings() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-[28px] font-medium leading-9">Earnings</h1>
+        <h1 className="mr-auto text-[34px] font-medium leading-10">Earnings</h1>
         <button type="button" className="btn btn-secondary size-9 px-0" aria-label="Previous month" onClick={() => setMonth(shift(month, -1))}>
           <ChevronLeft size={18} strokeWidth={1.5} />
         </button>
@@ -160,7 +160,7 @@ function Split({ title, values, total }: { title: string; values: Record<string,
     .sort((a, b) => b[1] - a[1]);
   return (
     <section className="panel p-6">
-      <h2 className="text-lg font-medium">{title}</h2>
+      <h2 className="text-xl font-medium">{title}</h2>
       {rows.length ? (
         <dl className="mt-3 divide-y divide-line">
           {rows.map(([k, v]) => (

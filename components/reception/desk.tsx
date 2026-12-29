@@ -21,6 +21,23 @@ type Open =
   | { kind: 'vitals'; visit: Visit }
   | null;
 
+/** Less-used actions for one visit, behind one button so the row stays readable. */
+function RowMenu({ children }: { children: React.ReactNode }) {
+  return (
+    <details className="relative">
+      <summary className="btn btn-secondary h-9 cursor-pointer list-none px-3 [&::-webkit-details-marker]:hidden">Actions</summary>
+      <div
+        className="absolute right-0 z-20 mt-1 flex min-w-56 flex-col gap-0.5 rounded-control border border-line bg-card p-1"
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('button')) (e.currentTarget.parentElement as HTMLDetailsElement).open = false;
+        }}
+      >
+        {children}
+      </div>
+    </details>
+  );
+}
+
 const DESK_METHOD = { CASH: 'Cash', UPI: 'UPI', CARD: 'Card' } as const;
 const METHOD = { ...DESK_METHOD, RAZORPAY: 'online' } as const;
 
@@ -35,6 +52,8 @@ export default function Desk() {
   const [open, setOpen] = useState<Open>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
   const latest = useLatest();
   // One day's list is never shown under another day's heading.
   const view = query ? 'search' : date;
@@ -135,6 +154,9 @@ export default function Desk() {
         (rank(a) === 0 ? (a.tokenNumber ?? 0) - (b.tokenNumber ?? 0) : +new Date(a.scheduledAt) - +new Date(b.scheduledAt))
     );
   }, [visits, query]);
+  const shown = (rows ?? []).filter(
+    (v) => (statusFilter === 'ALL' || v.status === statusFilter) && (typeFilter === 'ALL' || v.appointmentType === typeFilter)
+  );
   const toPrint = (visits ?? []).filter((v) => v.prescription && (!v.prescription.printedAt || !v.prescription.medicinesPrintedAt));
 
   return (
@@ -148,7 +170,7 @@ export default function Desk() {
             <ChevronRight size={18} strokeWidth={1.5} />
           </button>
         </div>
-        <h1 className="mr-auto text-[28px] font-medium leading-9">
+        <h1 className="mr-auto text-[34px] font-medium leading-10">
           {query ? 'Search results' : formatDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}
         </h1>
         {date !== today || query ? (
@@ -173,7 +195,28 @@ export default function Desk() {
         ) : null}
       </div>
 
-      <div className="mt-6 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+      {visits?.length ? (
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <select className="field h-10 w-auto min-w-44" aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="ALL">All statuses</option>
+            <option value="CHECKED_IN">Waiting now</option>
+            <option value="SCHEDULED">Booked</option>
+            <option value="COMPLETED">Seen</option>
+            <option value="NO_SHOW">Did not come</option>
+            <option value="CANCELLED">Cancelled</option>
+          </select>
+          <select className="field h-10 w-auto min-w-40" aria-label="Filter by visit type" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+            <option value="ALL">Clinic and video</option>
+            <option value="OFFLINE">At the clinic</option>
+            <option value="ONLINE">Video call</option>
+          </select>
+          <p className="text-sm text-soft">
+            {shown.length} of {visits.length} visits
+          </p>
+        </div>
+      ) : null}
+
+      <div className="mt-4 grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="panel relative overflow-x-auto">
           <table className="w-full min-w-[840px] text-left">
             <thead className="border-b border-line text-[13px] text-muted">
@@ -186,7 +229,7 @@ export default function Desk() {
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {(rows ?? []).map((v) => {
+              {shown.map((v) => {
                 const isToday = clinicDate(v.scheduledAt) === today;
                 const live = v.status === 'SCHEDULED' || v.status === 'CHECKED_IN';
                 return (
@@ -201,7 +244,7 @@ export default function Desk() {
                       <span className="font-medium text-ink">{visitName(v)}</span>
                       <span className="block text-sm tabular-nums text-soft">
                         {[ageSex(v), mobile(v.patient.phoneNumber)].filter(Boolean).join(' · ')}
-                        {v.bookingCode ? <span className="block">Code {v.bookingCode}</span> : null}
+                        {v.bookingCode ? <span className="mt-1 block text-lg font-semibold text-ink">Code {v.bookingCode}</span> : null}
                       </span>
                       <VitalsLine v={v} />
                     </td>
@@ -225,44 +268,53 @@ export default function Desk() {
                       ) : null}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1">
+                      <div className="flex items-center justify-end gap-2">
                         {v.status === 'SCHEDULED' && v.appointmentType === 'OFFLINE' && isToday ? (
-                          <button type="button" className="btn btn-primary h-8 px-3" disabled={busy === v.id} onClick={() => checkIn(v)}>
+                          <button type="button" className="btn btn-primary h-9 px-4" disabled={busy === v.id} onClick={() => checkIn(v)}>
                             Check in
                           </button>
                         ) : null}
-                        {v.status === 'NO_SHOW' && v.appointmentType === 'OFFLINE' && isToday ? (
-                          <button type="button" className="btn btn-secondary h-8 px-3" disabled={busy === v.id} onClick={() => checkIn(v)}>
-                            Arrived late
+                        {v.status === 'NO_SHOW' && isToday && +new Date(v.scheduledAt) % 60_000 === 0 ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary h-9 px-4"
+                            onClick={() => setOpen({ kind: 'book', freed: { iso: v.scheduledAt, type: v.appointmentType } })}
+                          >
+                            Give this time to someone else
                           </button>
                         ) : null}
-                        {live ? (
-                          <>
-                            <button type="button" className="btn btn-quiet h-8" onClick={() => setOpen({ kind: 'vitals', visit: v })}>
-                              Vitals
+                        <RowMenu>
+                          {v.status === 'NO_SHOW' && v.appointmentType === 'OFFLINE' && isToday ? (
+                            <button type="button" className="btn btn-quiet h-9 justify-start" disabled={busy === v.id} onClick={() => checkIn(v)}>
+                              Arrived late, check in
                             </button>
-                            {isToday ? (
-                              <button type="button" className="btn btn-quiet h-8" disabled={busy === v.id} onClick={() => setStatus(v, 'NO_SHOW')}>
-                                No-show
+                          ) : null}
+                          {live ? (
+                            <button type="button" className="btn btn-quiet h-9 justify-start" onClick={() => setOpen({ kind: 'vitals', visit: v })}>
+                              Record vitals
+                            </button>
+                          ) : null}
+                          {live && isToday ? (
+                            <button type="button" className="btn btn-quiet h-9 justify-start" disabled={busy === v.id} onClick={() => setStatus(v, 'NO_SHOW')}>
+                              Patient did not come
+                            </button>
+                          ) : null}
+                          {v.status === 'SCHEDULED' ? (
+                            <button type="button" className="btn btn-quiet h-9 justify-start" disabled={busy === v.id} onClick={() => setStatus(v, 'CANCELLED')}>
+                              Cancel visit
+                            </button>
+                          ) : null}
+                          {v.prescription ? (
+                            <>
+                              <button type="button" className="btn btn-quiet h-9 justify-start" disabled={busy === v.id} onClick={() => print(v)}>
+                                Print prescription
                               </button>
-                            ) : null}
-                            {v.status === 'SCHEDULED' ? (
-                              <button type="button" className="btn btn-quiet h-8" disabled={busy === v.id} onClick={() => setStatus(v, 'CANCELLED')}>
-                                Cancel
+                              <button type="button" className="btn btn-quiet h-9 justify-start" disabled={busy === v.id} onClick={() => print(v, 'medicines')}>
+                                Print medicines
                               </button>
-                            ) : null}
-                          </>
-                        ) : null}
-                        {v.prescription ? (
-                          <>
-                            <button type="button" className="btn btn-quiet h-8" disabled={busy === v.id} onClick={() => print(v)}>
-                              Prescription
-                            </button>
-                            <button type="button" className="btn btn-quiet h-8" disabled={busy === v.id} onClick={() => print(v, 'medicines')}>
-                              Medicines
-                            </button>
-                          </>
-                        ) : null}
+                            </>
+                          ) : null}
+                        </RowMenu>
                       </div>
                     </td>
                   </tr>
@@ -273,13 +325,13 @@ export default function Desk() {
           {!visits ? (
             failed ? null : <Loader text={date === today ? "Getting today's visits ready…" : 'Getting the visits ready…'} />
           ) : !visits.length ? (
-            <p className="px-4 py-8 text-soft">{query ? 'No visits match that search.' : 'No visits on this day yet.'}</p>
+            <p className="px-4 py-8 text-soft">{query ? 'No visits match that search.' : visits.length ? 'No visits match these filters.' : 'No visits on this day yet.'}</p>
           ) : null}
         </div>
 
         <aside className="space-y-6">
           <section className="panel p-5">
-            <h2 className="text-lg font-medium">Ready to print</h2>
+            <h2 className="text-xl font-medium">Ready to print</h2>
             {toPrint.length ? (
               <ul className="mt-3 divide-y divide-line">
                 {toPrint.map((v) => (
@@ -317,7 +369,7 @@ export default function Desk() {
 
           {doctor ? (
             <section className="panel p-5">
-              <h2 className="text-lg font-medium">New bookings</h2>
+              <h2 className="text-xl font-medium">New bookings</h2>
               {(
                 [
                   ['isOfflineEnabled', 'Clinic visits'],

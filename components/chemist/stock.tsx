@@ -53,7 +53,7 @@ export default function Stock() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-[28px] font-medium leading-9">Stock</h1>
+        <h1 className="mr-auto text-[34px] font-medium leading-10">Stock</h1>
         <label className="relative w-full sm:w-72">
           <span className="sr-only">Search medicines</span>
           <Search size={18} strokeWidth={1.5} className="absolute left-3 top-2.5 text-muted" />

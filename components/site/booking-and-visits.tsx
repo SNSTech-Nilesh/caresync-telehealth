@@ -5,9 +5,9 @@ import SlotPicker from '@/components/slot-picker';
 import Segmented from '@/components/segmented';
 import BirthDate from '@/components/birth-date';
 import PayPanel from '@/components/site/pay-panel';
-import MyVisits from '@/components/site/my-visits';
 import { getStoredUser, openAuthDialog, useAuth, useSignOuts, type AuthUser } from '@/lib/hooks/use-auth';
 import { api, errorText } from '@/lib/api';
+import { usePoll } from '@/lib/hooks/use-poll';
 import { rupees } from '@/lib/hours';
 import { formatDate, formatTime } from '@/lib/clinic-time';
 import { generateGoogleCalendarUrl } from '@/lib/services/calendar-url';
@@ -134,10 +134,17 @@ function Booking({ doctor, user }: { doctor: DoctorProfileView; user: AuthUser |
     setWho('SELF');
     setReason('');
   };
-  // A visit that has been cancelled, here or by the clinic, is no longer "booked".
-  const onVisits = useCallback((visits: Visit[]) => {
-    setBooked((b) => (b && visits.some((v) => v.id === b.id && v.status === 'CANCELLED') ? null : b));
-  }, []);
+  // A visit the clinic cancels while its confirmation is shown is no longer "booked".
+  const checkBooked = useCallback(async () => {
+    if (!booked) return;
+    try {
+      const { appointments } = await api<{ appointments: Visit[] }>('/api/appointments');
+      setBooked((b) => (b && appointments.some((v) => v.id === b.id && v.status === 'CANCELLED') ? null : b));
+    } catch {
+      // Tried again at the next check.
+    }
+  }, [booked]);
+  usePoll(checkBooked, 30_000);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -158,7 +165,7 @@ function Booking({ doctor, user }: { doctor: DoctorProfileView; user: AuthUser |
     <>
       <section id="book" className="bg-card">
         <div className="mx-auto max-w-6xl px-6 py-20 lg:py-24">
-          <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em] sm:text-[44px] sm:leading-[52px]">
+          <h2 className="text-[42px] font-medium leading-[50px] tracking-[-0.01em] sm:text-[52px] sm:leading-[60px]">
             {booked && patient ? 'Your visit is booked' : held && patient ? 'Pay to finish booking' : 'Book a visit'}
           </h2>
 
@@ -293,7 +300,6 @@ function Booking({ doctor, user }: { doctor: DoctorProfileView; user: AuthUser |
           )}
         </div>
       </section>
-      {patient ? <MyVisits doctor={doctor} version={version} onChanged={() => setVersion((v) => v + 1)} onVisits={onVisits} /> : null}
     </>
   );
 }
@@ -314,12 +320,12 @@ function Confirmed({ booking, doctor, onAgain }: { booking: ConfirmedBooking; do
         {booking.bookedForName}, {formatDate(start, { weekday: 'long', day: 'numeric', month: 'long' })} at {formatTime(start)}
       </p>
       <p className="mt-3 text-soft">
-        {online ? 'The video link, change and cancel options are under My visits.' : 'Your booking code, change and cancel options are under My visits.'}
+        {online ? 'The video link, change and cancel options are under Bookings.' : 'Your booking code, change and cancel options are under Bookings.'}
       </p>
       {booking.feeDue ? <p className="mt-4 font-medium">Pay {rupees(doctor.consultationFee)} at reception when you arrive, by cash, UPI or card.</p> : null}
       <div className="mt-8 flex flex-wrap gap-3">
-        <a className="btn btn-primary h-11" href="#visits">
-          See my visits
+        <a className="btn btn-primary h-11" href="/bookings">
+          See my bookings
         </a>
         <a className="btn btn-secondary h-11" href={calendar} target="_blank" rel="noopener noreferrer">
           Add to calendar

@@ -131,10 +131,10 @@ export default function BookDialog({
           </label>
         </div>
 
-        {mode !== 'WALK_IN' && !freedSlot ? <SlotPicker key={mode} type={mode} value={slot} onChange={(s) => {
+        {mode !== 'WALK_IN' ? <SlotPicker key={mode} type={mode} value={slot} onChange={(s) => {
           setSlot(s);
           if (s) setError(null);
-        }} showPastToday version={version} /> : null}
+        }} showPastToday version={version} initialDate={freedSlot ? clinicDate(freedSlot.iso) : undefined} /> : null}
         {mode === 'OFFLINE' && slotIsToday ? (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" className="size-4 accent-accent" checked={arrived} onChange={(e) => setArrived(e.target.checked)} />
