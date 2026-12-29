@@ -236,6 +236,15 @@ export default function Desk() {
                             Arrived late
                           </button>
                         ) : null}
+                        {v.status === 'NO_SHOW' && isToday && +new Date(v.scheduledAt) % 60_000 === 0 ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary h-8 px-3"
+                            onClick={() => setOpen({ kind: 'book', freed: { iso: v.scheduledAt, type: v.appointmentType } })}
+                          >
+                            Give slot to someone
+                          </button>
+                        ) : null}
                         {live ? (
                           <>
                             <button type="button" className="btn btn-quiet h-8" onClick={() => setOpen({ kind: 'vitals', visit: v })}>
