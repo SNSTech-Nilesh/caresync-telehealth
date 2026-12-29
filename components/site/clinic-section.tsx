@@ -8,7 +8,7 @@ export default function ClinicSection({ doctor, photos }: { doctor: DoctorProfil
     <section id="clinic" className="bg-wall">
       <div className="mx-auto grid max-w-6xl gap-10 px-6 py-20 lg:grid-cols-[1fr_1.3fr] lg:gap-16 lg:py-28">
         <div>
-          <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em] sm:text-[44px] sm:leading-[52px]">
+          <h2 className="text-[42px] font-medium leading-[50px] tracking-[-0.01em] sm:text-[52px] sm:leading-[60px]">
             {doctor.clinicName || 'Find the clinic'}
           </h2>
           <p className="mt-5 max-w-md text-lg leading-7 text-ink/80">{doctor.clinicAddress}</p>

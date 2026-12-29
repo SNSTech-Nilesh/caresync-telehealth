@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db/prisma';
 import { createGoogleMeetLink } from './gmeet-service';
 import { BookingError, assertBookable, findHold, heldMessage, lockSlot } from './booking-service';
+import { CHANGE_HOURS, changeOpen } from '../visit-changes';
 
 type VisitType = 'ONLINE' | 'OFFLINE';
 const RELEASED = ['CANCELLED', 'NO_SHOW'];
@@ -24,6 +25,9 @@ export async function rescheduleVisit({
   const visit = await prisma.appointment.findFirst({ where: { id: visitId, patientId }, include: { doctor: true } });
   if (!visit) throw new BookingError('Visit not found.', 404);
   if (visit.status !== 'SCHEDULED') throw new BookingError('Only a booked visit can be changed.');
+  if (!changeOpen(visit.scheduledAt)) {
+    throw new BookingError(`Changes close ${CHANGE_HOURS} hours before the visit. Call the clinic if you need to change it.`, 409);
+  }
 
   const type: VisitType = appointmentType ?? (visit.appointmentType as VisitType);
   if (type !== 'ONLINE' && type !== 'OFFLINE') throw new BookingError('Choose a video call or a clinic visit.');

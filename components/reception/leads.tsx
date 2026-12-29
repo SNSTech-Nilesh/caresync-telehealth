@@ -73,7 +73,7 @@ export default function Leads() {
     <>
       <div className="flex flex-wrap items-center gap-3">
         <div className="mr-auto">
-          <h1 className="text-[28px] font-medium leading-9">Leads</h1>
+          <h1 className="text-[34px] font-medium leading-10">Leads</h1>
           <p className="text-soft">People who asked for a time online and have not paid</p>
         </div>
         <Segmented
@@ -96,7 +96,7 @@ export default function Leads() {
 
       {data?.refunds.length ? (
         <section className="panel mt-6 p-5">
-          <h2 className="text-lg font-medium">Refunds that did not go through</h2>
+          <h2 className="text-xl font-medium">Refunds that did not go through</h2>
           <p className="text-sm text-soft">
             These are tried again by themselves. The usual cause is too little money in the clinic’s Razorpay balance.
           </p>

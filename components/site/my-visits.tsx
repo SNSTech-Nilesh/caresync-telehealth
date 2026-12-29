@@ -12,7 +12,7 @@ import { formatDate, formatTime } from '@/lib/clinic-time';
 import { refundable, REFUND_HOURS } from '@/lib/payments/rules';
 import { mapsUrl, rupees } from '@/lib/hours';
 import ChangeVisit from '@/components/site/change-visit';
-import { useAuth } from '@/lib/hooks/use-auth';
+import { changeOpen } from '@/lib/visit-changes';
 import type { DoctorProfileView, Visit } from '@/lib/types/booking';
 
 /** What happened to the fee of a cancelled visit. */
@@ -26,12 +26,10 @@ function refundText(v: Visit) {
 
 const ENDED: Record<string, string> = { COMPLETED: 'Seen', CANCELLED: 'Cancelled', NO_SHOW: 'Missed' };
 
-export default function MyVisits({ doctor, version, onChanged, onVisits }: { doctor: DoctorProfileView; version: number; onChanged: () => void; onVisits: (visits: Visit[]) => void }) {
+export default function MyVisits({ doctor, version, onChanged, onVisits }: { doctor: DoctorProfileView; version: number; onChanged: () => void; onVisits?: (visits: Visit[]) => void }) {
   const [visits, setVisits] = useState<Visit[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [changing, setChanging] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const { logout } = useAuth();
 
   const latest = useLatest();
   const load = useCallback(async () => {
@@ -40,7 +38,7 @@ export default function MyVisits({ doctor, version, onChanged, onVisits }: { doc
       const { appointments } = await api<{ appointments: Visit[] }>('/api/appointments');
       if (!newest()) return;
       setVisits(appointments);
-      onVisits(appointments);
+      onVisits?.(appointments);
       setError(null);
     } catch (err) {
       if (newest()) setError(errorText(err));
@@ -69,29 +67,12 @@ export default function MyVisits({ doctor, version, onChanged, onVisits }: { doc
     }
   };
 
-  const deleteData = async () => {
-    setError(null);
-    setDeleting(true);
-    try {
-      const { visits: v, requests, payments } = await api<{ visits: number; requests: number; payments: number }>('/api/account');
-      const what = `${v} visit${v === 1 ? '' : 's'} with their prescriptions, ${requests} booking request${requests === 1 ? '' : 's'}, ${payments} payment record${payments === 1 ? '' : 's'}, and your sign-in`;
-      if (!confirm(`Delete your account and all your data? This removes ${what}. It cannot be undone.`)) return;
-      await api('/api/account', { method: 'DELETE' });
-      logout();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const upcoming = (visits ?? []).filter((v) => !ENDED[v.status]).sort((a, b) => +new Date(a.scheduledAt) - +new Date(b.scheduledAt));
   const past = (visits ?? []).filter((v) => ENDED[v.status]);
 
   return (
-    <section id="visits" className="bg-raised">
-      <div className="mx-auto max-w-6xl px-6 py-20">
-        <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em]">My visits</h2>
+    <div id="visits">
+      <div>
         {error ? <p className="mt-4 text-bad">{error}</p> : null}
         {!visits ? (
           error ? null : <Loader text="Getting your visits ready…" />
@@ -131,7 +112,7 @@ export default function MyVisits({ doctor, version, onChanged, onVisits }: { doc
                           Directions
                         </a>
                       ) : null}
-                      {v.status === 'SCHEDULED' ? (
+                      {v.status === 'SCHEDULED' && changeOpen(v.scheduledAt) ? (
                         <button type="button" className="btn btn-secondary" onClick={() => setChanging(changing === v.id ? null : v.id)}>
                           {changing === v.id ? 'Close' : 'Change'}
                         </button>
@@ -187,16 +168,7 @@ export default function MyVisits({ doctor, version, onChanged, onVisits }: { doc
             ) : null}
           </div>
         )}
-        <div className="mt-20 border-t border-line pt-8">
-          <h3 className="text-lg font-medium">Your data</h3>
-          <p className="mt-2 max-w-2xl text-soft">
-            You can delete your account and everything CareSync holds about you. You need to cancel any upcoming visits first.
-          </p>
-          <button type="button" className="btn btn-quiet mt-4 text-bad" onClick={deleteData} disabled={deleting}>
-            {deleting ? 'Deleting…' : 'Delete my account and data'}
-          </button>
-        </div>
       </div>
-    </section>
+    </div>
   );
 }

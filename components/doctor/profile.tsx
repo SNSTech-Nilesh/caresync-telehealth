@@ -47,14 +47,14 @@ export default function DoctorProfile() {
 
   return (
     <div className="max-w-3xl">
-      <h1 className="text-[28px] font-medium leading-9">Profile</h1>
+      <h1 className="text-[34px] font-medium leading-10">Profile</h1>
       {!form ? (
         note ? <p className={`mt-6 ${note.bad ? 'text-bad' : 'text-soft'}`}>{note.text}</p> : <Loader text="Loading your profile…" />
       ) : (
         <form onSubmit={save} onChange={() => setNote(null)} className="mt-6">
           <fieldset disabled={busy} className="space-y-6">
           <section className="panel p-6">
-            <h2 className="text-lg font-medium">Prescription letterhead</h2>
+            <h2 className="text-xl font-medium">Prescription letterhead</h2>
             <p className="text-sm text-soft">Printed at the top of every prescription. The name and address also appear on the patient website.</p>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               {LETTERHEAD.map((f) => (
@@ -66,7 +66,7 @@ export default function DoctorProfile() {
             </div>
           </section>
           <section className="panel p-6">
-            <h2 className="text-lg font-medium">Patient website</h2>
+            <h2 className="text-xl font-medium">Patient website</h2>
             <div className="mt-5 space-y-4">
               <label className="block">
                 <span className="label">About you</span>

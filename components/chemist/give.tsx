@@ -302,7 +302,7 @@ export default function Give({ rx, onSold, onFailed, onChanged }: { rx: RxDetail
 
       {rx.bills.length ? (
         <section className="panel p-5">
-          <h2 className="text-lg font-medium">Earlier bills for {rx.patientName}</h2>
+          <h2 className="text-xl font-medium">Earlier bills for {rx.patientName}</h2>
           <ul className="mt-2 divide-y divide-line">
             {rx.bills.map((b) => (
               <li key={b.id} className="flex flex-wrap items-start justify-between gap-x-6 gap-y-1 py-3 last:pb-0">

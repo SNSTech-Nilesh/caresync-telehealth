@@ -10,7 +10,7 @@ export default function Articles({ page }: { page: DoctorPageView }) {
     <section id="articles" className="bg-raised">
       <div className="mx-auto max-w-6xl px-6 py-20 lg:py-28">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em] sm:text-[44px] sm:leading-[52px]">From the doctor</h2>
+          <h2 className="text-[42px] font-medium leading-[50px] tracking-[-0.01em] sm:text-[52px] sm:leading-[60px]">From the doctor</h2>
           {articles.length > 3 ? (
             <Link href="/about#articles" className="btn btn-secondary btn-lg">
               All articles

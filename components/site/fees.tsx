@@ -12,7 +12,7 @@ export default function Fees({ doctor }: { doctor: DoctorProfileView }) {
     <section id="fees" className="bg-card">
       <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-20 lg:grid-cols-[1fr_1.4fr] lg:gap-16 lg:py-28">
         <div>
-          <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em] sm:text-[44px] sm:leading-[52px]">Fees</h2>
+          <h2 className="text-[42px] font-medium leading-[50px] tracking-[-0.01em] sm:text-[52px] sm:leading-[60px]">Fees</h2>
           <p className="mt-5 max-w-sm text-lg leading-7 text-soft">
             Pay at the clinic by cash, UPI or card, or pay online when you book. Video calls are paid online. Medicines and tests are not included.
           </p>

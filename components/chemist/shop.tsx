@@ -27,7 +27,7 @@ export default function Shop() {
 
   return (
     <div className="max-w-xl">
-      <h1 className="text-[28px] font-medium leading-9">Shop details</h1>
+      <h1 className="text-[34px] font-medium leading-10">Shop details</h1>
       <p className="mt-1 text-soft">Printed at the top of every bill.</p>
       {shop ? (
         <form

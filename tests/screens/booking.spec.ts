@@ -1,5 +1,5 @@
 import { formatDate, formatTime } from '@/lib/clinic-time';
-import { answer, button, closePayWindow, day, db, dialog, expect, hold, newName, newPhone, ok, patient, pay, payWindow, pick, ready, reception, signIn, slot, test, time, visit } from './lib';
+import { answer, button, closePayWindow, day, db, dialog, expect, hold, newName, newPhone, ok, patient, pay, payWindow, pick, ready, reception, signIn, slot, test, time, visit, bookingsOn } from './lib';
 
 const reason = 'Reason for the visit';
 const heading = (page: import('@playwright/test').Page, name: string) => page.getByRole('heading', { name, exact: true });
@@ -223,7 +223,7 @@ test.describe('after booking', () => {
     await pick(page, await slot());
     await button(page, 'Pay at clinic').click();
     await expect(heading(page, 'Your visit is booked')).toBeVisible();
-    await expect(page.locator('#visits li').filter({ hasText: 'booking code' })).toHaveCount(2);
+    await expect((await bookingsOn(page)).locator('li').filter({ hasText: 'booking code' })).toHaveCount(2);
   });
 
   test('cancelling the visit takes the confirmation away and frees the time', async ({ open }) => {
@@ -234,13 +234,15 @@ test.describe('after booking', () => {
     await button(page, 'Pay at clinic').click();
     await expect(heading(page, 'Your visit is booked')).toBeVisible();
     const asked = answer(page, false);
-    await page.locator('#visits').getByRole('button', { name: 'Cancel' }).click();
-    await expect(heading(page, 'Your visit is booked')).toBeVisible();
+    const list = await bookingsOn(page);
+    await list.getByRole('button', { name: 'Cancel' }).click();
+    await expect(list.getByRole('button', { name: 'Cancel' })).toBeVisible();
     answer(page, true);
-    await page.locator('#visits').getByRole('button', { name: 'Cancel' }).click();
-    await expect(heading(page, 'Book a visit')).toBeVisible();
-    await expect(page.locator('#visits').getByText('Cancelled')).toBeVisible();
+    await list.getByRole('button', { name: 'Cancel' }).click();
+    await expect(list.getByText('Cancelled')).toBeVisible();
     expect(asked).toHaveLength(1);
+    await page.goto('/');
+    await expect(heading(page, 'Book a visit')).toBeVisible();
     await pick(page, at);
   });
 
@@ -264,7 +266,7 @@ test.describe('after booking', () => {
     await expect(heading(page, 'Your visit is booked')).toBeVisible();
     await page.reload();
     await expect(heading(page, 'Book a visit')).toBeVisible();
-    await expect(page.locator('#visits').getByText(/booking code/)).toHaveCount(1);
+    await expect((await bookingsOn(page)).getByText(/booking code/)).toHaveCount(1);
   });
 
   test('looking at another page and coming back keeps a half-filled form', async ({ open }) => {
@@ -284,9 +286,9 @@ test.describe('after booking', () => {
     await visit(p, { status: 'CANCELLED' });
     await visit(p, { status: 'CHECKED_IN', tokenNumber: 901 });
     const page = await open(p);
-    await expect(page.locator('#visits').getByText('Cancelled')).toBeVisible();
+    await expect((await bookingsOn(page)).getByText('Cancelled')).toBeVisible();
     await expect(page.getByLabel('Token 901')).toBeVisible();
-    await expect(page.locator('#visits').getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+    await expect((await bookingsOn(page)).getByRole('button', { name: 'Cancel' })).toHaveCount(0);
   });
 });
 
@@ -376,7 +378,7 @@ test.describe('signing in while booking', () => {
     await page.getByLabel(reason).fill('Private matter');
     await button(page, 'Sign out').click();
     await expect(page.getByLabel(reason)).toHaveValue('');
-    await expect(heading(page, 'My visits')).toHaveCount(0);
+    await expect(heading(page, 'Bookings')).toHaveCount(0);
   });
 
   test('signing out clears a confirmation, and the next person does not see it', async ({ open }) => {
@@ -388,7 +390,7 @@ test.describe('signing in while booking', () => {
     await expect(heading(page, 'Book a visit')).toBeVisible();
     await button(page, 'Sign in').click();
     await signIn(page, (await patient()).phoneNumber);
-    await expect(page.getByText('Your visits and prescriptions will appear here after you book.')).toBeVisible();
+    await expect(heading(page, 'Your visit is booked')).toHaveCount(0);
     await expect(heading(page, 'Book a visit')).toBeVisible();
   });
 
@@ -397,7 +399,7 @@ test.describe('signing in while booking', () => {
     await pick(page, await slot());
     await button(page, 'Pay at clinic').click();
     await expect(page.getByText(/signed in with a staff account/)).toBeVisible();
-    await expect(heading(page, 'My visits')).toHaveCount(0);
+    await expect(heading(page, 'Bookings')).toHaveCount(0);
   });
 });
 
@@ -409,7 +411,7 @@ test.describe('paying online', () => {
     await button(page, 'Book now').click();
     await pay(page, await payWindow(page));
     await expect(heading(page, 'Your visit is booked')).toBeVisible();
-    await expect(page.locator('#visits').getByText('₹500 paid')).toBeVisible();
+    await expect((await bookingsOn(page)).getByText('₹500 paid')).toBeVisible();
     expect(await visitsOf(p.id)).toHaveLength(1);
   });
 
@@ -485,7 +487,6 @@ test.describe('paying online', () => {
     await expect(heading(page, 'Book a visit')).toBeVisible();
     await button(page, 'Sign in').click();
     await signIn(page, (await patient()).phoneNumber);
-    await expect(heading(page, 'My visits')).toBeVisible();
     await expect(heading(page, 'Book a visit')).toBeVisible();
     await button(page, 'Sign out').click();
     await button(page, 'Sign in').click();
@@ -505,6 +506,6 @@ test.describe('paying online', () => {
     await expect(button(page, 'Pay at clinic')).toHaveCount(0);
     await button(page, /^Pay ₹500/).click();
     await pay(page, order);
-    await expect(page.locator('#visits').getByRole('link', { name: 'Join video call' })).toBeVisible();
+    await expect((await bookingsOn(page)).getByRole('link', { name: 'Join video call' })).toBeVisible();
   });
 });

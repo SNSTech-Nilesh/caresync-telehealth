@@ -104,12 +104,13 @@ test.describe('sign-in', () => {
 
     // Patient on public site
     const pPage = await open(p, '/');
-    await expect(pPage.getByRole('heading', { name: 'My visits' })).toBeVisible();
+    await pPage.goto('/bookings');
+    await expect(pPage.getByRole('heading', { name: 'Bookings', exact: true })).toBeVisible();
     await pPage.evaluate(() => (window as unknown as { next?: { router?: { push: (u: string) => void } } }).next?.router?.push('/about'));
     await expect(pPage).toHaveURL(/\/about/);
     await button(pPage, 'Sign out').click();
     await pPage.goBack();
-    await expect(pPage.getByRole('heading', { name: 'My visits' })).toHaveCount(0);
+    await expect(pPage.getByText('Sign in to see your bookings')).toBeVisible();
     await expect(pPage.getByText('Secret complaint')).toHaveCount(0);
   });
 

@@ -1,5 +1,5 @@
 import { clinicDate, clinicInstant, formatTime } from '@/lib/clinic-time';
-import { db, dialog, expect, getVisit, newPhone, ok, patient, reception, test, visit } from './lib';
+import { db, dialog, expect, getVisit, newPhone, ok, patient, reception, rowAction, test, visit } from './lib';
 
 // The desk is used later in the day, so the morning slot is already in the past when it is given away.
 const LATER_TODAY = () => clinicInstant(clinicDate(), '19:00');
@@ -23,7 +23,7 @@ test('a no-show gives the slot to someone else on the desk, even when the time h
 
   const row = page.locator('tbody tr').filter({ hasText: p.name });
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.getByRole('button', { name: 'No-show', exact: true }).click();
+  await (await rowAction(row, 'Patient did not come')).click();
   await expect.poll(async () => (await getVisit(v.id)).status).toBe('NO_SHOW');
 
   // The dialog opens on the freed time, and the time is shown in the picker
@@ -46,7 +46,7 @@ test('the Give slot button on a no-show row offers the same time again later', a
 
   const row = page.locator('tbody tr').filter({ hasText: p.name });
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.getByRole('button', { name: 'Give slot to someone', exact: true }).click();
+  await row.getByRole('button', { name: 'Give this time to someone else', exact: true }).click();
   await giveTo(page, 'Second In Line');
   const booked = await db.appointment.findFirst({ where: { bookedForName: 'Second In Line' } });
   expect(booked?.scheduledAt.toISOString()).toBe(first.isoString);

@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { clinicDate, formatTime } from '@/lib/clinic-time';
 import { BASE, firebaseToken, payGateway, receipt, type Person } from '../lib';
 
@@ -145,3 +145,16 @@ export const closePayWindow = (page: Page, reason?: string) =>
     if (description) w.failed({ error: { description } });
     w.options.modal.ondismiss();
   }, reason);
+
+/** Opens a reception row's Actions menu and returns the item with this name. */
+export async function rowAction(row: Locator, name: string) {
+  const menu = row.locator('details');
+  if (!(await menu.evaluate((d) => (d as HTMLDetailsElement).open))) await row.getByText('Actions', { exact: true }).click();
+  return row.getByRole('button', { name, exact: true });
+}
+
+/** Opens the Bookings page (where a patient's visits are listed) and returns the list. */
+export async function bookingsOn(page: Page) {
+  await page.goto('/bookings');
+  return page.locator('#visits');
+}

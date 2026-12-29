@@ -5,7 +5,7 @@ export default function VisitSteps() {
   return (
     <section id="visit" className="bg-accent text-white">
       <div className="mx-auto max-w-6xl px-6 py-20 lg:py-28">
-        <h2 className="max-w-xl text-[36px] font-medium leading-[44px] tracking-[-0.01em] sm:text-[44px] sm:leading-[52px]">
+        <h2 className="max-w-xl text-[42px] font-medium leading-[50px] tracking-[-0.01em] sm:text-[52px] sm:leading-[60px]">
           What happens on the day
         </h2>
         <ol className="mt-14 grid gap-14 lg:grid-cols-[1fr_1fr_1.25fr] lg:gap-10">
@@ -51,7 +51,7 @@ export default function VisitSteps() {
               </div>
             </div>
             <Step title="Leave with a clear prescription">
-              It is typed, with morning, noon and night marked for each medicine. Reception prints it, and a copy stays under My visits.
+              It is typed, with morning, noon and night marked for each medicine. Reception prints it, and a copy stays under Bookings.
             </Step>
           </li>
         </ol>

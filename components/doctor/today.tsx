@@ -53,7 +53,7 @@ export default function Today() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[28px] font-medium leading-9">{formatDate(new Date(), { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
+        <h1 className="text-[34px] font-medium leading-10">{formatDate(new Date(), { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
         <button type="button" className="btn btn-secondary" onClick={() => setAdding(true)}>
           Add a patient
         </button>
@@ -110,7 +110,7 @@ function Group({ title, visits }: { title: string; visits: Visit[] }) {
   // appears or disappears would move everything below it.
   return (
     <section className="mt-8">
-      <h2 className="mb-2 flex items-baseline gap-2 text-lg font-medium">
+      <h2 className="mb-2 flex items-baseline gap-2 text-xl font-medium">
         {title} <span className="text-sm font-normal tabular-nums text-muted">{visits.length}</span>
       </h2>
       {!visits.length ? <p className="panel px-5 py-4 text-sm text-soft">None right now</p> : null}

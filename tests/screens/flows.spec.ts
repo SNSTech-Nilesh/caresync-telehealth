@@ -1,5 +1,5 @@
 import { addDays, clinicDate, formatDate } from '@/lib/clinic-time';
-import { MEDICINE, answer, button, chemist, db, dialog, doctor, expect, getVisit, hold, minutesFromNow, newMedicine, newName, newPhone, ok, paidVisit, patient, pay, payWindow, pick, prescription, reception, rxFor, slot, stock, test, visit } from './lib';
+import { MEDICINE, answer, button, chemist, db, dialog, doctor, expect, getVisit, hold, minutesFromNow, newMedicine, newName, newPhone, ok, paidVisit, patient, pay, payWindow, pick, prescription, reception, rxFor, slot, stock, test, visit, bookingsOn, rowAction } from './lib';
 
 test.describe('PDF preview, bills, and video call summary', () => {
   test('Preview PDF saves draft first, renders real PDF, handles failure, and returns to same writing; sent Rx and bill PDFs open', async ({ open }) => {
@@ -169,7 +169,7 @@ test.describe('patient cancellation refunds and extreme name', () => {
     await db.appointment.update({ where: { id: late.visit.id }, data: { scheduledAt: minutesFromNow(60) } });
 
     const page = await open(p, '/');
-    const visits = page.locator('#visits');
+    const visits = (await bookingsOn(page));
     await expect(visits.locator('li')).toHaveCount(2);
 
     // Late cancellation (< 4h): warns no refund
@@ -194,8 +194,8 @@ test.describe('patient cancellation refunds and extreme name', () => {
     const p = await patient(tricky);
     await visit(p, { scheduledAt: minutesFromNow(120) });
     const page = await open(p, '/');
-    await expect(page.locator('#visits').getByText(/हिंदी नाम/)).toBeVisible();
-    await expect(page.locator('#visits b')).toHaveCount(0);
+    await expect((await bookingsOn(page)).getByText(/हिंदी नाम/)).toBeVisible();
+    await expect((await bookingsOn(page)).locator('b')).toHaveCount(0);
     const { scrollWidth, clientWidth } = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
@@ -389,7 +389,7 @@ test.describe('two tabs and network failures on every save button', () => {
     await r1.reload();
     await r2.reload();
     answer(r1, true);
-    await r1.locator('tbody tr').filter({ hasText: p2.name }).getByRole('button', { name: 'Cancel' }).click();
+    await (await rowAction(r1.locator('tbody tr').filter({ hasText: p2.name }), 'Cancel visit')).click();
     await expect(r1.locator('tbody tr').filter({ hasText: p2.name }).getByText('Cancelled')).toBeVisible();
     await r2.locator('tbody tr').filter({ hasText: p2.name }).getByRole('button', { name: 'Check in' }).click();
     await expect(r2.getByRole('status').filter({ hasText: /cancelled|cannot/i })).toBeVisible();
@@ -545,7 +545,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await pg.getByLabel('Reason for the visit').fill('BookNow reason');
         },
         submit: (pg) => button(pg, 'Book now').click(),
-        expectKept: (pg) => expect(pg.getByLabel('Reason for the visit')).toHaveValue('BookNow reason'),
+        expectKept: async (pg) => expect(pg.getByLabel('Reason for the visit')).toHaveValue('BookNow reason'),
         expectDbUnchanged: async () => expect(await db.appointment.count({ where: { patientId: pBookNow.id } })).toBe(0),
         expectDbSavedOnce: async () => {
           // On retry, Book now opens the Razorpay window; pay it to confirm booking saved once
@@ -566,7 +566,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await pg.getByLabel('Reason for the visit').fill('Clinic reason');
         },
         submit: (pg) => button(pg, 'Pay at clinic').click(),
-        expectKept: (pg) => expect(pg.getByLabel('Reason for the visit')).toHaveValue('Clinic reason'),
+        expectKept: async (pg) => expect(pg.getByLabel('Reason for the visit')).toHaveValue('Clinic reason'),
         expectDbUnchanged: async () => expect(await db.appointment.count({ where: { patientId: pClinic.id } })).toBe(0),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByRole('heading', { name: 'Your visit is booked' })).toBeVisible();
@@ -581,13 +581,13 @@ test.describe('two tabs and network failures on every save button', () => {
         method: 'PATCH',
         setup: async (pg) => {
           answer(pg, true);
-          await expect(pg.locator('#visits').getByRole('button', { name: 'Cancel' })).toBeVisible();
+          await expect((await bookingsOn(pg)).getByRole('button', { name: 'Cancel' })).toBeVisible();
         },
-        submit: (pg) => pg.locator('#visits').getByRole('button', { name: 'Cancel' }).click(),
-        expectKept: (pg) => expect(pg.locator('#visits').getByRole('button', { name: 'Cancel' })).toBeVisible(),
+        submit: async (pg) => (await bookingsOn(pg)).getByRole('button', { name: 'Cancel' }).click(),
+        expectKept: async (pg) => expect((await bookingsOn(pg)).getByRole('button', { name: 'Cancel' })).toBeVisible(),
         expectDbUnchanged: async () => expect((await getVisit(vCancel.id)).status).toBe('SCHEDULED'),
         expectDbSavedOnce: async () => {
-          await expect(pageRef!.locator('#visits').getByText('Cancelled')).toBeVisible();
+          await expect((await bookingsOn(pageRef!)).getByText('Cancelled')).toBeVisible();
           expect((await getVisit(vCancel.id)).status).toBe('CANCELLED');
         },
       },
@@ -597,9 +597,9 @@ test.describe('two tabs and network failures on every save button', () => {
         path: '/reception',
         url: '**/api/appointments/check-in',
         method: 'POST',
-        setup: (pg) => expect(pg.locator('tbody tr').filter({ hasText: pCheckIn.name })).toBeVisible(),
+        setup: async (pg) => expect(pg.locator('tbody tr').filter({ hasText: pCheckIn.name })).toBeVisible(),
         submit: (pg) => pg.locator('tbody tr').filter({ hasText: pCheckIn.name }).getByRole('button', { name: 'Check in' }).click(),
-        expectKept: (pg) => expect(pg.locator('tbody tr').filter({ hasText: pCheckIn.name }).getByRole('button', { name: 'Check in' })).toBeVisible(),
+        expectKept: async (pg) => expect(pg.locator('tbody tr').filter({ hasText: pCheckIn.name }).getByRole('button', { name: 'Check in' })).toBeVisible(),
         expectDbUnchanged: async () => expect((await getVisit(vCheckIn.id)).status).toBe('SCHEDULED'),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByRole('status').filter({ hasText: `${pCheckIn.name} has token` })).toBeVisible();
@@ -618,7 +618,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await dialog(pg).getByLabel('Patient’s name').fill(addName);
         },
         submit: (pg) => dialog(pg).getByRole('button', { name: 'Give token' }).click(),
-        expectKept: (pg) => expect(dialog(pg).getByLabel('Patient’s name')).toHaveValue(addName),
+        expectKept: async (pg) => expect(dialog(pg).getByLabel('Patient’s name')).toHaveValue(addName),
         expectDbUnchanged: async () => expect(await db.appointment.count({ where: { bookedForName: addName } })).toBe(0),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByRole('status').filter({ hasText: `${addName} has token` })).toBeVisible();
@@ -636,7 +636,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await dialog(pg).getByLabel('Amount in rupees').fill('650');
         },
         submit: (pg) => dialog(pg).getByRole('button', { name: 'Cash' }).click(),
-        expectKept: (pg) => expect(dialog(pg).getByLabel('Amount in rupees')).toHaveValue('650'),
+        expectKept: async (pg) => expect(dialog(pg).getByLabel('Amount in rupees')).toHaveValue('650'),
         expectDbUnchanged: async () => expect((await getVisit(vFee.id)).paidAt).toBeNull(),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.locator('tbody tr').filter({ hasText: pFee.name }).getByRole('button', { name: /₹650 Cash/ })).toBeVisible();
@@ -650,11 +650,11 @@ test.describe('two tabs and network failures on every save button', () => {
         url: `**/api/appointments/${vVitals.id}`,
         method: 'PATCH',
         setup: async (pg) => {
-          await pg.locator('tbody tr').filter({ hasText: pVitals.name }).getByRole('button', { name: 'Vitals' }).click();
+          await (await rowAction(pg.locator('tbody tr').filter({ hasText: pVitals.name }), 'Record vitals')).click();
           await dialog(pg).getByLabel(/Weight/).fill('71');
         },
         submit: (pg) => dialog(pg).getByRole('button', { name: 'Save vitals' }).click(),
-        expectKept: (pg) => expect(dialog(pg).getByLabel(/Weight/)).toHaveValue('71'),
+        expectKept: async (pg) => expect(dialog(pg).getByLabel(/Weight/)).toHaveValue('71'),
         expectDbUnchanged: async () => expect((await getVisit(vVitals.id)).weight).toBeNull(),
         expectDbSavedOnce: async () => {
           await expect(dialog(pageRef!)).toHaveCount(0);
@@ -672,7 +672,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await dialog(pg).getByLabel('Note').fill('Retry call note');
         },
         submit: (pg) => dialog(pg).getByRole('button', { name: 'Call later' }).click(),
-        expectKept: (pg) => expect(dialog(pg).getByLabel('Note')).toHaveValue('Retry call note'),
+        expectKept: async (pg) => expect(dialog(pg).getByLabel('Note')).toHaveValue('Retry call note'),
         expectDbUnchanged: async () => expect((await db.bookingRequest.findUniqueOrThrow({ where: { id: hLeadNote.id } })).note).toBeNull(),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByRole('status').filter({ hasText: `${pLeadNote.name} is marked to call later` })).toBeVisible();
@@ -687,7 +687,7 @@ test.describe('two tabs and network failures on every save button', () => {
         method: 'POST',
         setup: (pg) => pg.locator('tbody tr').filter({ hasText: pLeadBook.name }).getByRole('button', { name: 'Book' }).click(),
         submit: (pg) => dialog(pg).getByRole('button', { name: 'Book, pay at the desk' }).click(),
-        expectKept: (pg) => expect(dialog(pg)).toBeVisible(),
+        expectKept: async (pg) => expect(dialog(pg)).toBeVisible(),
         expectDbUnchanged: async () => expect(await db.appointment.count({ where: { patientId: pLeadBook.id } })).toBe(0),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByRole('status').filter({ hasText: `${pLeadBook.name} is booked` })).toBeVisible();
@@ -702,7 +702,7 @@ test.describe('two tabs and network failures on every save button', () => {
         method: 'POST',
         setup: (pg) => pg.locator('tbody tr').filter({ hasText: pLeadLink.name }).getByRole('button', { name: 'Book' }).click(),
         submit: (pg) => dialog(pg).getByRole('button', { name: /^Send link for / }).click(),
-        expectKept: (pg) => expect(dialog(pg)).toBeVisible(),
+        expectKept: async (pg) => expect(dialog(pg)).toBeVisible(),
         expectDbUnchanged: async () => expect(await db.payment.count({ where: { requestId: hLeadLink.id, kind: 'LINK' } })).toBe(0),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByRole('status').filter({ hasText: 'Payment link sent' })).toBeVisible();
@@ -717,7 +717,7 @@ test.describe('two tabs and network failures on every save button', () => {
         method: 'PATCH',
         setup: (pg) => pg.getByRole('textbox', { name: 'Diagnosis' }).fill('Offline draft'),
         submit: (pg) => button(pg, 'Save draft').click(),
-        expectKept: (pg) => expect(pg.getByRole('textbox', { name: 'Diagnosis' })).toHaveValue('Offline draft'),
+        expectKept: async (pg) => expect(pg.getByRole('textbox', { name: 'Diagnosis' })).toHaveValue('Offline draft'),
         expectDbUnchanged: async () => expect(await db.prescription.count({ where: { appointmentId: vDraft.id } })).toBe(0),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByText('Draft saved')).toBeVisible();
@@ -732,7 +732,7 @@ test.describe('two tabs and network failures on every save button', () => {
         method: 'PUT',
         setup: (pg) => pg.getByRole('combobox', { name: 'Medicine 1', exact: true }).fill('Tab. RetryMed 10 mg'),
         submit: (pg) => button(pg, 'Finish and send to reception').click(),
-        expectKept: (pg) => expect(pg.getByRole('combobox', { name: 'Medicine 1', exact: true })).toHaveValue('Tab. RetryMed 10 mg'),
+        expectKept: async (pg) => expect(pg.getByRole('combobox', { name: 'Medicine 1', exact: true })).toHaveValue('Tab. RetryMed 10 mg'),
         expectDbUnchanged: async () => expect((await getVisit(vSend.id)).status).toBe('CHECKED_IN'),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByText('Sent to reception for printing')).toBeVisible();
@@ -750,7 +750,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await pg.getByLabel('Notes').fill('Advice only');
         },
         submit: (pg) => button(pg, 'No prescription needed').click(),
-        expectKept: (pg) => expect(pg.getByLabel('Notes')).toHaveValue('Advice only'),
+        expectKept: async (pg) => expect(pg.getByLabel('Notes')).toHaveValue('Advice only'),
         expectDbUnchanged: async () => expect((await getVisit(vNoRx.id)).status).toBe('CHECKED_IN'),
         expectDbSavedOnce: async () => {
           await expect(pageRef!).toHaveURL(/\/doctor\/dashboard/);
@@ -768,7 +768,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await dialog(pg).getByLabel('Name of the certificate').fill(entryTitle);
         },
         submit: (pg) => dialog(pg).getByRole('button', { name: 'Save' }).click(),
-        expectKept: (pg) => expect(dialog(pg).getByLabel('Name of the certificate')).toHaveValue(entryTitle),
+        expectKept: async (pg) => expect(dialog(pg).getByLabel('Name of the certificate')).toHaveValue(entryTitle),
         expectDbUnchanged: async () => expect(await db.doctorEntry.count({ where: { title: entryTitle } })).toBe(0),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.locator('li').filter({ hasText: entryTitle })).toBeVisible();
@@ -787,7 +787,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await pg.getByLabel('Mobile number').fill(staffPhone);
         },
         submit: (pg) => button(pg, 'Add').click(),
-        expectKept: (pg) => expect(pg.getByLabel('Name')).toHaveValue(staffName),
+        expectKept: async (pg) => expect(pg.getByLabel('Name')).toHaveValue(staffName),
         expectDbUnchanged: async () => expect(await db.user.count({ where: { phoneNumber: staffPhone } })).toBe(0),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.locator('li').filter({ hasText: staffName })).toBeVisible();
@@ -830,7 +830,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await pg.getByRole('region', { name: 'Prescriptions' }).getByRole('button').filter({ hasText: pClose.name }).click();
         },
         submit: (pg) => button(pg, 'Close without giving').click(),
-        expectKept: (pg) => expect(button(pg, 'Close without giving')).toBeVisible(),
+        expectKept: async (pg) => expect(button(pg, 'Close without giving')).toBeVisible(),
         expectDbUnchanged: async () => expect((await rxFor(rxClose.id)).closed).toBe(false),
         expectDbSavedOnce: async () => {
           await expect(button(pageRef!, 'Reopen')).toBeVisible();
@@ -855,7 +855,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await dg.getByLabel('MRP of one strip, ₹').fill('20');
         },
         submit: (pg) => dialog(pg).getByRole('button', { name: 'Add 10 tablets' }).click(),
-        expectKept: (pg) => expect(dialog(pg).getByLabel('New medicine, with strength')).toHaveValue(addMed),
+        expectKept: async (pg) => expect(dialog(pg).getByLabel('New medicine, with strength')).toHaveValue(addMed),
         expectDbUnchanged: async () => expect(await db.medicine.count({ where: { name: addMed } })).toBe(0),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByText(`Added 10 tablets of ${addMed}`)).toBeVisible();
@@ -873,7 +873,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await dialog(pg).getByLabel(`Quantity in batch ${bStock.batches[0].batchNo}`).fill('14');
         },
         submit: (pg) => dialog(pg).getByRole('button', { name: 'Save' }).click(),
-        expectKept: (pg) => expect(dialog(pg).getByLabel(`Quantity in batch ${bStock.batches[0].batchNo}`)).toHaveValue('14'),
+        expectKept: async (pg) => expect(dialog(pg).getByLabel(`Quantity in batch ${bStock.batches[0].batchNo}`)).toHaveValue('14'),
         expectDbUnchanged: async () => expect((await db.medicineBatch.findUniqueOrThrow({ where: { id: bStock.batches[0].id } })).quantity).toBe(20),
         expectDbSavedOnce: async () => {
           await expect.poll(async () => (await db.medicineBatch.findUniqueOrThrow({ where: { id: bStock.batches[0].id } })).quantity).toBe(14);
@@ -891,7 +891,7 @@ test.describe('two tabs and network failures on every save button', () => {
           await expect(pg.locator('tbody tr').filter({ hasText: pBill.name })).toBeVisible();
         },
         submit: (pg) => pg.locator('tbody tr').filter({ hasText: pBill.name }).getByRole('button', { name: 'Cancel' }).click(),
-        expectKept: (pg) => expect(pg.locator('tbody tr').filter({ hasText: pBill.name }).getByRole('button', { name: 'Cancel' })).toBeVisible(),
+        expectKept: async (pg) => expect(pg.locator('tbody tr').filter({ hasText: pBill.name }).getByRole('button', { name: 'Cancel' })).toBeVisible(),
         expectDbUnchanged: async () => expect((await db.sale.findUniqueOrThrow({ where: { id: createdBill.id } })).cancelledAt).toBeNull(),
         expectDbSavedOnce: async () => {
           await expect(pageRef!.getByText(/is cancelled and its medicines are back in stock/)).toBeVisible();

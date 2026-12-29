@@ -44,7 +44,7 @@ export default function PatientRecord({ id }: { id: string }) {
       <Link href="/doctor/patients" className="text-sm text-soft hover:text-ink">
         All patients
       </Link>
-      <h1 className="mt-2 text-[28px] font-medium leading-9">{who}</h1>
+      <h1 className="mt-2 text-[34px] font-medium leading-10">{who}</h1>
       <p className="tabular-nums text-soft">
         {[known ? ageSex(known) : '', mobile(data.patient.phoneNumber)].filter(Boolean).join(' · ')}
         {who !== data.patient.name ? ` (${data.patient.name}’s number)` : ''}
@@ -66,7 +66,7 @@ export default function PatientRecord({ id }: { id: string }) {
         </div>
       ))}
 
-      <h2 className="mb-3 mt-8 text-lg font-medium">History</h2>
+      <h2 className="mb-3 mt-8 text-xl font-medium">History</h2>
       {past.length ? (
         <div className="panel divide-y divide-line">
           {past.map((v) => (

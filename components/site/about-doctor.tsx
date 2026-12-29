@@ -45,7 +45,7 @@ export default function AboutDoctor({ doctor, page }: { doctor: DoctorProfileVie
         )}
 
         <div>
-          <h2 className="text-[36px] font-medium leading-[44px] tracking-[-0.01em] sm:text-[44px] sm:leading-[52px]">About {name}</h2>
+          <h2 className="text-[42px] font-medium leading-[50px] tracking-[-0.01em] sm:text-[52px] sm:leading-[60px]">About {name}</h2>
           {doctor.bio ? <p className="mt-5 line-clamp-6 whitespace-pre-line text-xl leading-8 text-soft">{doctor.bio}</p> : null}
           <dl className="mt-8 divide-y divide-ink/15 border-y border-ink/15">
             {facts.map(([label, value]) => (

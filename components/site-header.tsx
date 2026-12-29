@@ -25,8 +25,8 @@ export default function SiteHeader() {
             </Link>
           ))}
           {user?.role === 'PATIENT' ? (
-            <Link href="/#visits" className="btn btn-quiet">
-              My visits
+            <Link href="/bookings" className="btn btn-quiet">
+              Bookings
             </Link>
           ) : null}
           {staffHome ? (

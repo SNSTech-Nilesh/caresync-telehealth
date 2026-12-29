@@ -46,7 +46,7 @@ export default function Patients() {
 
   return (
     <>
-      <h1 className="text-[28px] font-medium leading-9">Patients</h1>
+      <h1 className="text-[34px] font-medium leading-10">Patients</h1>
       <label className="relative mt-6 block max-w-lg">
         <span className="sr-only">Search by mobile number or name</span>
         <Search size={18} strokeWidth={1.5} className="absolute left-3 top-[15px] text-muted" />
