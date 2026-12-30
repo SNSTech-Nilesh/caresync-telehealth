@@ -6,7 +6,7 @@ import { openAuthDialog, useAuth } from '@/lib/hooks/use-auth';
 
 export default function SiteHeader() {
   const { user, loading, logout } = useAuth();
-  const staffHome = user?.role === 'DOCTOR' ? '/doctor/dashboard' : user?.role === 'RECEPTIONIST' ? '/reception' : user?.role === 'CHEMIST' ? '/chemist' : null;
+  const staffHome = user?.role === 'DOCTOR' ? '/doctor/dashboard' : user?.role === 'RECEPTIONIST' ? '/reception' : user?.role === 'CHEMIST' ? '/chemist' : user?.role === 'LAB' ? '/lab' : null;
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-card">

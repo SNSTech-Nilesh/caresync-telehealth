@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { Document, Font, Page, StyleSheet, Text, View, renderToBuffer } from '@react-pdf/renderer';
-import { ageFrom, formatDate } from '@/lib/clinic-time';
+import { addDays, ageFrom, formatDate } from '@/lib/clinic-time';
 import { parseDoses, rxNumber } from '@/lib/prescription/frequency';
 
 const dir = path.join(process.cwd(), 'lib/prescription/fonts');
@@ -285,6 +285,59 @@ export function renderMedicinesPdf(rx: MedicinesRx): Promise<Buffer> {
         </View>
         <Footer rx={rx} note="Chemist copy, medicines only" />
         <PageNumber />
+      </Page>
+    </Document>
+  );
+}
+
+const c = StyleSheet.create({
+  title: { fontSize: 15, fontWeight: 600, color: GREEN, textAlign: 'center', marginTop: 26, marginBottom: 22 },
+  para: { fontSize: 11, lineHeight: 1.7, marginBottom: 12 },
+  sign: { alignSelf: 'flex-end', width: 200, marginTop: 70, borderTopWidth: 0.75, borderTopColor: INK, paddingTop: 4, textAlign: 'center' },
+});
+
+export interface CertificateInput {
+  number: number;
+  restFrom: string;
+  restDays: number;
+  reason: string | null;
+  issuedAt: Date;
+  patientName: string;
+  /** e.g. "34 y, Female", or '' when not known */
+  ageSex: string;
+  examinedOn: Date;
+  doctor: Doctor;
+}
+
+/** Medical certificate for a visit: on the doctor's letterhead, with the rest period and the doctor's signature line. */
+export function renderCertificatePdf(cert: CertificateInput): Promise<Buffer> {
+  const until = addDays(cert.restFrom, cert.restDays - 1);
+  const long = { day: 'numeric', month: 'long', year: 'numeric' } as const;
+  return renderToBuffer(
+    <Document title={`Medical certificate ${cert.number}`} author={cert.doctor.fullName}>
+      <Page size="A4" style={s.page}>
+        <Letterhead d={cert.doctor} />
+        <Text style={c.title}>Medical certificate</Text>
+        <Text style={c.para}>
+          This is to certify that {cert.patientName}
+          {cert.ageSex ? `, ${cert.ageSex},` : ''} was examined by me on {formatDate(cert.examinedOn, long)}.
+        </Text>
+        <Text style={c.para}>
+          I advise rest from {formatDate(cert.restFrom, long)} to {formatDate(until, long)}, a total of {cert.restDays}{' '}
+          {cert.restDays === 1 ? 'day' : 'days'}.
+        </Text>
+        {cert.reason ? <Text style={c.para}>Remarks: {cert.reason}</Text> : null}
+        <View style={c.sign}>
+          <Text style={s.strong}>{cert.doctor.fullName}</Text>
+          {cert.doctor.qualifications ? <Text style={s.soft}>{cert.doctor.qualifications}</Text> : null}
+          {cert.doctor.registrationNumber ? <Text style={s.soft}>Reg. no. {cert.doctor.registrationNumber}</Text> : null}
+          <Text style={s.soft}>Signature</Text>
+        </View>
+        <View style={s.foot} fixed>
+          <Text style={s.footRow}>
+            Certificate no. {cert.number}, issued on {formatDate(cert.issuedAt, long)}
+          </Text>
+        </View>
       </Page>
     </Document>
   );

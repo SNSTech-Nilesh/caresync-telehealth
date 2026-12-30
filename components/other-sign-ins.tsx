@@ -5,6 +5,7 @@ const PLACES = [
   { role: 'DOCTOR', href: '/doctor', label: 'Doctor' },
   { role: 'RECEPTIONIST', href: '/reception', label: 'Reception' },
   { role: 'CHEMIST', href: '/chemist', label: 'Chemist' },
+  { role: 'LAB', href: '/lab', label: 'Laboratory' },
 ] as const;
 
 /** The other sign-in pages, in the bottom right corner of each sign-in page. */

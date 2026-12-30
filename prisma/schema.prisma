@@ -16,7 +16,7 @@ model User {
   id          String   @id @default(uuid())
   phoneNumber String   @unique
   name        String
-  role        String   @default("PATIENT") // "DOCTOR" | "PATIENT" | "RECEPTIONIST" | "CHEMIST"
+  role        String   @default("PATIENT") // "DOCTOR" | "PATIENT" | "RECEPTIONIST" | "CHEMIST" | "LAB"
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -24,6 +24,7 @@ model User {
   appointments    Appointment[]    @relation("PatientAppointments")
   prescriptions   Prescription[]
   bookingRequests BookingRequest[]
+  lab             Lab?
 }
 
 model DoctorProfile {
@@ -146,6 +147,7 @@ model Appointment {
   paidAt           DateTime?
   payments         Payment[]
   prescription     Prescription?
+  certificates     MedicalCertificate[]
   source           String        @default("WEB") // "WEB" | "WHATSAPP" | "DOCTOR_ADMIN"
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
@@ -178,6 +180,7 @@ model Prescription {
   items              PrescriptionItem[]
   sales              Sale[]
   closure            PrescriptionClosure?
+  labOrders          LabOrder[]
 
   @@index([doctorId, issuedAt])
   @@index([patientId])
@@ -278,6 +281,64 @@ model ChemistShop {
   phone         String?
   licenceNumber String?
   gstin         String?
+}
+
+// A laboratory or imaging centre the clinic sends tests to. Its staff sign in with a mobile number and see only their own orders.
+model Lab {
+  id        String     @id @default(uuid())
+  name      String
+  address   String?
+  phone     String? // Shown on the report hand-over
+  user      User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId    String?    @unique
+  createdAt DateTime   @default(now())
+  tests     LabTest[]
+  orders    LabOrder[]
+}
+
+// A test this lab does. Reception sends each test only to a lab that offers it.
+model LabTest {
+  id       String @id @default(uuid())
+  lab      Lab    @relation(fields: [labId], references: [id], onDelete: Cascade)
+  labId    String
+  testName String
+
+  @@unique([labId, testName])
+  @@index([testName])
+}
+
+// One test from a prescription, sent to one lab. The report file is kept here until reception hands it over.
+model LabOrder {
+  id             String       @id @default(uuid())
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  prescriptionId String
+  testName       String
+  lab            Lab          @relation(fields: [labId], references: [id])
+  labId          String
+  status         String       @default("SENT") // "SENT" | "REPORTED"
+  sentAt         DateTime     @default(now())
+  reportName     String?
+  reportType     String? // MIME type
+  report         Bytes?
+  reportedAt     DateTime?
+
+  @@unique([prescriptionId, testName])
+  @@index([labId, status])
+}
+
+// A medical certificate for one visit. Numbered on its own sequence.
+model MedicalCertificate {
+  id            String      @id @default(uuid())
+  number        Int         @unique @default(autoincrement())
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  appointmentId String
+  restFrom      String // YYYY-MM-DD
+  restDays      Int
+  reason        String?
+  issuedBy      String // Name of the reception member who made it
+  issuedAt      DateTime    @default(now())
+
+  @@index([appointmentId])
 }
 
 model OtpVerification {

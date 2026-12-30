@@ -6,7 +6,7 @@ export interface AuthUser {
   id: string;
   phoneNumber: string;
   name: string;
-  role: 'DOCTOR' | 'PATIENT' | 'RECEPTIONIST' | 'CHEMIST';
+  role: 'DOCTOR' | 'PATIENT' | 'RECEPTIONIST' | 'CHEMIST' | 'LAB';
   username?: string;
   doctorId?: string;
 }

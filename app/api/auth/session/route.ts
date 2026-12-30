@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     }
 
     const { role = 'PATIENT' } = await readJson(req).catch(() => ({}) as Record<string, unknown>);
-    if (role !== 'PATIENT' && role !== 'DOCTOR' && role !== 'RECEPTIONIST' && role !== 'CHEMIST') {
+    if (role !== 'PATIENT' && role !== 'DOCTOR' && role !== 'RECEPTIONIST' && role !== 'CHEMIST' && role !== 'LAB') {
       return NextResponse.json({ error: 'Invalid account type' }, { status: 400 });
     }
 
@@ -46,6 +46,8 @@ export async function POST(req: NextRequest) {
               ? 'This number belongs to a reception account. Please sign in at the reception desk.'
               : user.role === 'CHEMIST'
               ? 'This number belongs to a chemist account. Please sign in at the chemist counter.'
+              : user.role === 'LAB'
+              ? 'This number belongs to a laboratory account. Please sign in at the laboratory page.'
               : 'This number belongs to a patient account. Please sign in on the patient website.',
         },
         { status: 403 }
