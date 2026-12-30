@@ -4,7 +4,7 @@ import Loader from '@/components/loader';
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CalendarDays, FlaskConical, IndianRupee, IdCard, LogOut, Pill, ReceiptText, Settings, Store, Users, type LucideIcon } from 'lucide-react';
+import { CalendarDays, FlaskConical, IndianRupee, IdCard, LogOut, Pill, ReceiptText, Settings, Store, UserRound, Users, Tags, Building2, type LucideIcon } from 'lucide-react';
 import LeadCount from '@/components/reception/lead-count';
 import Logo from '@/components/logo';
 import OtherSignIns from '@/components/other-sign-ins';
@@ -26,7 +26,13 @@ const CHEMIST_NAV: NavItem[] = [
   { href: '/chemist/sales', label: 'Bills', icon: IndianRupee },
   { href: '/chemist/shop', label: 'Shop details', icon: Store },
 ];
-const LAB_NAV: NavItem[] = [{ href: '/lab', label: 'Test requests', icon: FlaskConical }];
+const LAB_NAV: NavItem[] = [
+  { href: '/lab', label: 'Work board', icon: FlaskConical },
+  { href: '/lab/patients', label: 'Patients', icon: UserRound },
+  { href: '/lab/prices', label: 'Price list', icon: Tags },
+  { href: '/lab/billing', label: 'Billing', icon: IndianRupee },
+  { href: '/lab/profile', label: 'Details', icon: Building2 },
+];
 const PLACE = { DOCTOR: 'Doctor', RECEPTIONIST: 'Reception', CHEMIST: 'Chemist', LAB: 'Laboratory' } as const;
 
 /** Shows the work screen to the right role and a sign-in form to everyone else. The APIs check the role again. */

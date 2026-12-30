@@ -113,20 +113,20 @@ model DoctorSchedule {
 }
 
 model Appointment {
-  id               String        @id @default(uuid())
-  bookingCode      String?       @unique // e.g. "CS7K4M2" (7-character human-readable Booking ID)
-  patient          User          @relation("PatientAppointments", fields: [patientId], references: [id])
+  id               String               @id @default(uuid())
+  bookingCode      String?              @unique // e.g. "CS7K4M2" (7-character human-readable Booking ID)
+  patient          User                 @relation("PatientAppointments", fields: [patientId], references: [id])
   patientId        String
   bookedForName    String? // Actual patient name for this visit (allows booking for family members without overwriting User.name)
   relation         String? // e.g. "Self" | "Spouse" | "Child" | "Parent" | "Other"
   gender           String? // e.g. "Male" | "Female" | "Other"
   dateOfBirth      String? // e.g. "1995-08-15"
-  doctor           DoctorProfile @relation("DoctorAppointments", fields: [doctorId], references: [id])
+  doctor           DoctorProfile        @relation("DoctorAppointments", fields: [doctorId], references: [id])
   doctorId         String
   appointmentType  String // "ONLINE" | "OFFLINE"
   scheduledAt      DateTime
-  durationMinutes  Int           @default(20)
-  status           String        @default("SCHEDULED") // "SCHEDULED" | "CHECKED_IN" | "COMPLETED" | "CANCELLED" | "NO_SHOW"
+  durationMinutes  Int                  @default(20)
+  status           String               @default("SCHEDULED") // "SCHEDULED" | "CHECKED_IN" | "COMPLETED" | "CANCELLED" | "NO_SHOW"
   tokenNumber      Int? // Sequential daily clinic token issued upon check-in (In-Clinic only)
   checkedInAt      DateTime? // Timestamp when patient arrived and checked in at clinic
   meetLink         String? // e.g. "https://meet.google.com/abc-defg-hij"
@@ -148,9 +148,9 @@ model Appointment {
   payments         Payment[]
   prescription     Prescription?
   certificates     MedicalCertificate[]
-  source           String        @default("WEB") // "WEB" | "WHATSAPP" | "DOCTOR_ADMIN"
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  source           String               @default("WEB") // "WEB" | "WHATSAPP" | "DOCTOR_ADMIN"
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
 
   @@index([doctorId, scheduledAt])
   @@index([patientId])
@@ -298,10 +298,12 @@ model Lab {
 
 // A test this lab does. Reception sends each test only to a lab that offers it.
 model LabTest {
-  id       String @id @default(uuid())
-  lab      Lab    @relation(fields: [labId], references: [id], onDelete: Cascade)
-  labId    String
-  testName String
+  id              String @id @default(uuid())
+  lab             Lab    @relation(fields: [labId], references: [id], onDelete: Cascade)
+  labId           String
+  testName        String
+  price           Int? // Paise, what the lab charges for it
+  turnaroundHours Int? // Promised hours from sample to report
 
   @@unique([labId, testName])
   @@index([testName])
@@ -309,18 +311,25 @@ model LabTest {
 
 // One test from a prescription, sent to one lab. The report file is kept here until reception hands it over.
 model LabOrder {
-  id             String       @id @default(uuid())
-  prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
-  prescriptionId String
-  testName       String
-  lab            Lab          @relation(fields: [labId], references: [id])
-  labId          String
-  status         String       @default("SENT") // "SENT" | "REPORTED"
-  sentAt         DateTime     @default(now())
-  reportName     String?
-  reportType     String? // MIME type
-  report         Bytes?
-  reportedAt     DateTime?
+  id                String       @id @default(uuid())
+  prescription      Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  prescriptionId    String
+  testName          String
+  lab               Lab          @relation(fields: [labId], references: [id])
+  labId             String
+  status            String       @default("SENT") // "SENT" | "COLLECTED" | "PROCESSING" | "REPORTED"
+  sentAt            DateTime     @default(now())
+  dueAt             DateTime? // Promised report time, from the lab's turnaround for the test
+  indication        String? // What the doctor sent with the order: diagnosis or complaints, copied at send time
+  doctorPhone       String? // Doctor's clinic phone, for results that need a call
+  price             Int? // Paise, copied from the lab's price list at send time
+  sampleCollectedAt DateTime?
+  processingAt      DateTime?
+  labNote           String? // The lab's own comment on the test
+  reportName        String?
+  reportType        String? // MIME type
+  report            Bytes?
+  reportedAt        DateTime?
 
   @@unique([prescriptionId, testName])
   @@index([labId, status])

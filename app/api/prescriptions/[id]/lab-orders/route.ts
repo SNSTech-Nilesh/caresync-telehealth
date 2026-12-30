@@ -13,7 +13,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const tests = toTestList(rx.investigations ?? '');
     const offers = await prisma.labTest.findMany({
       where: { testName: { in: tests } },
-      select: { testName: true, lab: { select: { id: true, name: true } } },
+      select: { testName: true, price: true, turnaroundHours: true, lab: { select: { id: true, name: true } } },
       orderBy: { lab: { name: 'asc' } },
     });
     const view = (order: (typeof rx.labOrders)[number]) => ({
@@ -29,16 +29,25 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       ...tests,
       // A test the doctor has since taken off the list may still have been sent; keep it visible.
       ...rx.labOrders.map((o) => o.testName).filter((n) => !tests.includes(n)),
-    ].map((testName) => ({
-      testName,
-      order: rx.labOrders.find((o) => o.testName === testName) ? view(rx.labOrders.find((o) => o.testName === testName)!) : null,
-      options: offers.filter((o) => o.testName === testName).map((o) => ({ id: o.lab.id, name: o.lab.name })),
-    }));
+    ].map((testName) => {
+      const order = rx.labOrders.find((o) => o.testName === testName);
+      return {
+        testName,
+        order: order ? view(order) : null,
+        options: offers
+          .filter((o) => o.testName === testName)
+          .map((o) => ({ id: o.lab.id, name: o.lab.name, price: o.price, turnaroundHours: o.turnaroundHours })),
+      };
+    });
     return NextResponse.json({ tests: rows });
   });
 }
 
-/** Sends each test to a lab. A test that has already been reported stays where it went. */
+/**
+ * Sends each test to a lab. The doctor's diagnosis and clinic phone go with it, and the lab's price and promised
+ * time are copied in, so later price or list changes do not alter an order already sent.
+ * A test that has already been reported stays where it went.
+ */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return handle('Prescription lab orders POST', async () => {
     await requireUser(req, 'RECEPTIONIST');
@@ -59,22 +68,31 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const offers = await prisma.labTest.findMany({
       where: { OR: routes.map((r) => ({ labId: r.labId, testName: r.testName })) },
-      select: { labId: true, testName: true },
+      select: { labId: true, testName: true, price: true, turnaroundHours: true },
     });
-    for (const r of routes) {
-      if (!offers.some((o) => o.labId === r.labId && o.testName === r.testName)) {
-        throw new ApiError(`That laboratory does not do ${r.testName}. Choose another.`);
-      }
-    }
     const reported = rx.labOrders.find((o) => o.status === 'REPORTED' && routes.some((r) => r.testName === o.testName));
     if (reported) throw new ApiError(`${reported.testName} has already been reported.`);
 
+    const indication = rx.diagnosis || rx.complaints || null;
+    const doctorPhone = rx.doctor.clinicPhone || null;
+    const now = Date.now();
+    const terms = routes.map((r) => {
+      const offer = offers.find((o) => o.labId === r.labId && o.testName === r.testName);
+      if (!offer) throw new ApiError(`That laboratory does not do ${r.testName}. Choose another.`);
+      return {
+        testName: r.testName,
+        labId: r.labId,
+        price: offer.price,
+        dueAt: offer.turnaroundHours ? new Date(now + offer.turnaroundHours * 3_600_000) : null,
+      };
+    });
+
     await prisma.$transaction(
-      routes.map((r) =>
+      terms.map((t) =>
         prisma.labOrder.upsert({
-          where: { prescriptionId_testName: { prescriptionId: id, testName: r.testName } },
-          create: { prescriptionId: id, testName: r.testName, labId: r.labId },
-          update: { labId: r.labId, sentAt: new Date() },
+          where: { prescriptionId_testName: { prescriptionId: id, testName: t.testName } },
+          create: { prescriptionId: id, testName: t.testName, labId: t.labId, price: t.price, dueAt: t.dueAt, indication, doctorPhone },
+          update: { labId: t.labId, sentAt: new Date(), status: 'SENT', sampleCollectedAt: null, processingAt: null, price: t.price, dueAt: t.dueAt, indication, doctorPhone },
         })
       )
     );
@@ -89,6 +107,9 @@ async function loadIssued(id: string) {
     select: {
       status: true,
       investigations: true,
+      diagnosis: true,
+      complaints: true,
+      doctor: { select: { clinicPhone: true } },
       labOrders: {
         select: { id: true, testName: true, status: true, labId: true, sentAt: true, reportedAt: true, reportName: true, lab: { select: { name: true } } },
       },
