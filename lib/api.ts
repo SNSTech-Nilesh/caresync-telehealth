@@ -67,3 +67,23 @@ export function printBlob(blob: Blob): void {
 }
 
 export const printPdf = async (url: string) => printBlob(await fetchPdf(url));
+
+/** Saves a file from the server to this computer, under the given name. */
+export async function downloadFile(url: string, name: string): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch {
+    throw new Error('No connection. Check your internet and try again.');
+  }
+  if (res.status === 401) setStoredUser(null);
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Could not download the file.');
+  const src = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = src;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(src), 60_000);
+}

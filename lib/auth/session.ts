@@ -7,7 +7,7 @@ import type { UserWithProfile } from '@/lib/auth/user-payload';
 const COOKIE = 'caresync_session';
 const MAX_AGE = 60 * 60 * 24 * 14;
 
-export type Role = 'PATIENT' | 'DOCTOR' | 'RECEPTIONIST' | 'CHEMIST';
+export type Role = 'PATIENT' | 'DOCTOR' | 'RECEPTIONIST' | 'CHEMIST' | 'LAB';
 
 function secret() {
   const value = process.env.SESSION_SECRET;

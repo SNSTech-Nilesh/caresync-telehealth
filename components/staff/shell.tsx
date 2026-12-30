@@ -4,7 +4,7 @@ import Loader from '@/components/loader';
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CalendarDays, IndianRupee, IdCard, LogOut, Pill, ReceiptText, Settings, Store, Users, type LucideIcon } from 'lucide-react';
+import { CalendarDays, FlaskConical, IndianRupee, IdCard, LogOut, Pill, ReceiptText, Settings, Store, Users, type LucideIcon } from 'lucide-react';
 import LeadCount from '@/components/reception/lead-count';
 import Logo from '@/components/logo';
 import OtherSignIns from '@/components/other-sign-ins';
@@ -26,7 +26,8 @@ const CHEMIST_NAV: NavItem[] = [
   { href: '/chemist/sales', label: 'Bills', icon: IndianRupee },
   { href: '/chemist/shop', label: 'Shop details', icon: Store },
 ];
-const PLACE = { DOCTOR: 'Doctor', RECEPTIONIST: 'Reception', CHEMIST: 'Chemist' } as const;
+const LAB_NAV: NavItem[] = [{ href: '/lab', label: 'Test requests', icon: FlaskConical }];
+const PLACE = { DOCTOR: 'Doctor', RECEPTIONIST: 'Reception', CHEMIST: 'Chemist', LAB: 'Laboratory' } as const;
 
 /** Shows the work screen to the right role and a sign-in form to everyone else. The APIs check the role again. */
 export default function StaffShell({ role, children }: { role: keyof typeof PLACE; children: React.ReactNode }) {
@@ -103,8 +104,8 @@ export default function StaffShell({ role, children }: { role: keyof typeof PLAC
           <div className="lg:hidden">{signOut}</div>
         </div>
         <nav className="flex gap-0.5 overflow-x-auto px-2 pb-2 lg:mt-6 lg:flex-col lg:p-0" aria-label={place}>
-          {(role === 'CHEMIST' ? CHEMIST_NAV : DOCTOR_NAV).map(({ href, label, icon: Icon }) => {
-            const on = (href === '/chemist' ? pathname === href : pathname.startsWith(href)) || (href === '/doctor/dashboard' && pathname.startsWith('/doctor/visits'));
+          {(role === 'CHEMIST' ? CHEMIST_NAV : role === 'LAB' ? LAB_NAV : DOCTOR_NAV).map(({ href, label, icon: Icon }) => {
+            const on = (href === '/chemist' || href === '/lab' ? pathname === href : pathname.startsWith(href)) || (href === '/doctor/dashboard' && pathname.startsWith('/doctor/visits'));
             return (
               <Link
                 key={href}

@@ -7,6 +7,8 @@ import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import BookDialog from '@/components/staff/book-dialog';
 import Dialog from '@/components/dialog';
 import Token from '@/components/token';
+import LabDialog from '@/components/reception/lab-dialog';
+import CertificateDialog from '@/components/reception/certificate-dialog';
 import { StatusTag, VitalsFields, VitalsLine, ageSex, mobile, visitName, vitalsOf } from '@/components/staff/visit-bits';
 import { api, errorText, printPdf } from '@/lib/api';
 import { useLatest } from '@/lib/hooks/use-latest';
@@ -19,6 +21,8 @@ type Open =
   | { kind: 'book'; freed?: { iso: string; type: 'OFFLINE' | 'ONLINE' } }
   | { kind: 'fee'; visit: Visit }
   | { kind: 'vitals'; visit: Visit }
+  | { kind: 'lab'; visit: Visit }
+  | { kind: 'certificate'; visit: Visit }
   | null;
 
 /** Less-used actions for one visit, behind one button so the row stays readable. */
@@ -314,6 +318,16 @@ export default function Desk() {
                               </button>
                             </>
                           ) : null}
+                          {v.prescription?.status === 'ISSUED' ? (
+                            <button type="button" className="btn btn-quiet h-9 justify-start" onClick={() => setOpen({ kind: 'lab', visit: v })}>
+                              Lab tests
+                            </button>
+                          ) : null}
+                          {v.status === 'CHECKED_IN' || v.status === 'COMPLETED' ? (
+                            <button type="button" className="btn btn-quiet h-9 justify-start" onClick={() => setOpen({ kind: 'certificate', visit: v })}>
+                              Medical certificate
+                            </button>
+                          ) : null}
                         </RowMenu>
                       </div>
                     </td>
@@ -426,6 +440,8 @@ export default function Desk() {
           }}
         />
       ) : null}
+      {open?.kind === 'lab' ? <LabDialog visit={open.visit} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === 'certificate' ? <CertificateDialog visit={open.visit} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
