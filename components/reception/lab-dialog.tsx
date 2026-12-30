@@ -12,6 +12,8 @@ import type { Visit } from '@/lib/types/booking';
 interface Lab {
   id: string;
   name: string;
+  price: number | null;
+  turnaroundHours: number | null;
 }
 
 export interface LabTestRow {
@@ -120,6 +122,8 @@ export default function LabDialog({ visit, onClose }: { visit: Visit; onClose: (
                         {row.options.map((o) => (
                           <option key={o.id} value={o.id}>
                             {o.name}
+                            {o.price != null ? ` · ₹${(o.price / 100).toLocaleString('en-IN')}` : ''}
+                            {o.turnaroundHours ? ` · ${o.turnaroundHours} h` : ''}
                           </option>
                         ))}
                       </select>
