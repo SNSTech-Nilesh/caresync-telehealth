@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import MyVisits from '@/components/site/my-visits';
+import LabReports from '@/components/site/lab-reports';
 import DeleteData from '@/components/site/delete-data';
 import { useAuth } from '@/lib/hooks/use-auth';
 import type { DoctorProfileView } from '@/lib/types/booking';
@@ -28,6 +29,7 @@ export default function BookingsPage({ doctor }: { doctor: DoctorProfileView }) 
           <div className="rise mt-8">
             <MyVisits doctor={doctor} version={version} onChanged={() => setVersion((v) => v + 1)} />
           </div>
+          <LabReports version={version} />
           <div className="mt-20 border-t border-line pt-6">
             <DeleteData />
           </div>

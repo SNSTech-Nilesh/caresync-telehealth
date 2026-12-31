@@ -12,12 +12,11 @@ import { rxNumber } from '@/lib/prescription/frequency';
 import { NEXT_STAGE, STAGE_LABEL, type LabOrderRow, type Stage } from '@/lib/lab/types';
 import { rupees, when } from '@/lib/lab/format';
 
-const TABS: { value: 'OPEN' | Stage | 'ALL'; label: string }[] = [
-  { value: 'OPEN', label: 'Open' },
+const TABS: { value: Stage | 'ALL'; label: string }[] = [
   { value: 'SENT', label: 'To collect' },
   { value: 'COLLECTED', label: 'Sample taken' },
   { value: 'PROCESSING', label: 'In the lab' },
-  { value: 'REPORTED', label: 'Reported' },
+  { value: 'REPORTED', label: 'Reports ready' },
   { value: 'ALL', label: 'All' },
 ];
 const TYPES = 'application/pdf,image/jpeg,image/png';
@@ -28,7 +27,7 @@ export default function LabBoard() {
   const [today, setToday] = useState(clinicDate());
   const [orders, setOrders] = useState<LabOrderRow[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [tab, setTab] = useState<(typeof TABS)[number]['value']>('OPEN');
+  const [tab, setTab] = useState<(typeof TABS)[number]['value']>('ALL');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
@@ -105,7 +104,7 @@ export default function LabBoard() {
   }, [orders, today]);
 
   const shown = (orders ?? []).filter((o) => {
-    if (tab === 'OPEN' ? o.status === 'REPORTED' : tab !== 'ALL' && o.status !== tab) return false;
+    if (tab !== 'ALL' && o.status !== tab) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     const a = o.prescription.appointment;
