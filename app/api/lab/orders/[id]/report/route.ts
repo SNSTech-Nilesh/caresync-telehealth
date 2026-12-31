@@ -31,11 +31,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 /** The report file, for the lab that sent it or for reception to hand over. */
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   return handle('Lab report GET', async () => {
-    const user = await requireUser(req, 'LAB', 'RECEPTIONIST');
+    const user = await requireUser(req, 'LAB', 'RECEPTIONIST', 'PATIENT');
     const { id } = await params;
-    const order = await prisma.labOrder.findUnique({ where: { id }, select: { labId: true, report: true, reportType: true, reportName: true } });
+    const order = await prisma.labOrder.findUnique({
+      where: { id },
+      select: { labId: true, report: true, reportType: true, reportName: true, prescription: { select: { patientId: true } } },
+    });
     if (!order) throw new ApiError('Report not found.', 404);
+    // A lab sees its own reports, reception sees any, and a patient sees only the reports of their own tests.
     if (user.role === 'LAB' && (await labOf(user.id)).id !== order.labId) throw new ApiError('Report not found.', 404);
+    if (user.role === 'PATIENT' && order.prescription.patientId !== user.id) throw new ApiError('Report not found.', 404);
     if (!order.report) throw new ApiError('The report has not been uploaded yet.', 404);
 
     return new Response(new Uint8Array(order.report), {
