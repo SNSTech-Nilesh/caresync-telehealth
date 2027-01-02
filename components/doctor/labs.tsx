@@ -165,7 +165,7 @@ export default function Labs() {
         </button>
       )}
 
-      <p role="status" className={`mt-4 text-sm empty:hidden ${note?.bad ? 'text-bad' : 'text-accent'}`}>
+      <p aria-live="polite" className={`mt-4 text-sm empty:hidden ${note?.bad ? 'text-bad' : 'text-accent'}`}>
         {note?.text}
       </p>
 

@@ -35,7 +35,13 @@ try {
   sh('node_modules/prisma/build/index.js', ['db', 'push', '--skip-generate']);
   await seed(DATABASE_URL);
   await startRazorpay();
-  site = spawn(process.execPath, ['--import', pathToFileURL(join(root, 'tests/setup/block-internet.mjs')).href, join(root, 'node_modules/next/dist/bin/next'), 'start', '-p', String(PORT)], { cwd: root, env, stdio: 'inherit' });
+  // Through NODE_OPTIONS so every process the site starts (including its render workers) keeps the same internet rules.
+  const guard = pathToFileURL(join(root, 'tests/setup/block-internet.mjs')).href;
+  site = spawn(process.execPath, [join(root, 'node_modules/next/dist/bin/next'), 'start', '-p', String(PORT)], {
+    cwd: root,
+    env: { ...env, NODE_OPTIONS: [env.NODE_OPTIONS, `--import=${guard}`].filter(Boolean).join(' ') },
+    stdio: 'inherit',
+  });
   site.on('exit', () => stop(1));
 } catch (err) {
   console.error(err);
